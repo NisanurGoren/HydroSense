@@ -101,7 +101,18 @@ Ham veri ve ekip modülleri olmadan geçici dizinlerde çalışır. Yapay tahmin
 | Eğitim ve değerlendirme | runs.csv, predictions.csv, test_status.json |
 | Enerji | energy.csv |
 
-Sürümler requirements.txt içinde sabittir. Profil özeti, tohum ve grup bilgileri split_metadata.json içinde tutulur. CV kaydı bölme ve seçim dosyalarının SHA-256 özetlerini ve sıralı özellik adlarını saklar. Aynı çalışma dizininde aşamaları eş zamanlı yürütmeyin. Ham veriyi ve deney çıktılarını Git'e eklemeyin.
+Sürümler requirements.txt içinde sabittir. Profil özeti, tohum ve grup bilgileri split_metadata.json içinde tutulur. Aynı çalışma dizininde aşamaları eş zamanlı yürütmeyin. Ham veriyi ve deney çıktılarını Git'e eklemeyin.
+
+`cv_contract.json` bölme ve seçim dosyalarının SHA-256 özetlerini, sıralı sütun adlarını ve `feature_sha256` altında A, B, C tablolarının ayrı özetlerini saklar. Özet için satırlar cycle_id ile, özellikler adlarıyla sıralanır. Tam değerler ondalık tamsayı, kesirler kayıpsız onaltılık kayan nokta biçiminde yazılır. Modelin sütun sırası ayrıca denetlenir. Test öncesinde yeniden üretilen tablolarda tek bir değer bile değişirse dosyalar yayımlanmadan ve eğitim başlamadan işlem durur. Eski CV kaydında özetler eksikse bağımsız test henüz başlamamışken CV'yi yeniden çalıştırın.
+
+## Bağımsız test kesintisinden kurtarma
+
+İlk eğitim çağrısından önce `artifacts/test_status.json` yalnızca dosya yoksa oluşturulur. Özetleme başarıyla bitene kadar durum `started` kalır. Dosyanın varlığı, içerik bozulsa bile tekrar çalıştırmayı engeller.
+
+1. Çalışan işlemin durduğunu doğrulayın. Durum kaydını, CV sözleşmesini, seçim dosyasını, günlükleri ve kısmi çıktıları birlikte yedekleyin. Kilidi silmeyin.
+2. `completed` durumunda mevcut sonuçları kullanın. `started` veya okunamayan bir kayıtta Beyza ve Işıl hangi yapılandırmaların bağımsız teste eriştiğini günlük ve tahminlerden kontrol etmelidir.
+3. Yalnızca özetleme eksikse doğrulanmış tam sonuçlardan eğitim modülünün özetini yeniden üretin. Kısmi veya belirsiz sonuçlarda otomatik devam yoktur. Testi baştan çalıştırmayın. Eksik yapılandırmalar için ekipçe ayrı bir kurtarma planı hazırlayın.
+4. Hiçbir test çağrısının başlamadığı kanıtlanırsa ekip onayıyla durum dosyasını arşive taşıyıp aynı CV kaydıyla testi başlatabilirsiniz.
 
 ## Ekip görev dağılımı
 
@@ -113,6 +124,6 @@ Sürümler requirements.txt içinde sabittir. Profil özeti, tohum ve grup bilgi
 
 ## Bilinen sınırlılıklar
 
-Sınıflar dengesizdir. Ayrı zamanlarda tekrarlanan aynı koşullar farklı gruplarda bulunabilir. CV kaydı özellik adlarını kontrol eder, özellik değerlerinin tamamını saklamaz. Sensör önbelleği yol, dosya boyutu ve değişiklik zamanına dayanır. Şüphe halinde tam kalite analizini yeniden çalıştırın. Gerçek ekip modülleriyle uyumluluk ayrıca sınanmalıdır.
+Sınıflar dengesizdir. Ayrı zamanlarda tekrarlanan aynı koşullar farklı gruplarda bulunabilir. Sensör önbelleği yol, dosya boyutu ve değişiklik zamanına dayanır. Şüphe halinde tam kalite analizini yeniden çalıştırın. Gerçek ekip modülleriyle uyumluluk ayrıca sınanmalıdır.
 
 PR hedefi `develop`.

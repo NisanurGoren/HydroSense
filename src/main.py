@@ -120,8 +120,21 @@ def build(features: ModuleType, physics: ModuleType) -> dict[str, "DataFrame"]:
         signal_schema(list(table)[1:s + 1], key)
         compare(table, reference, key)
         tables[key] = table
-    compare(tables["B"], tables["C"], "B/C")
     return tables
+
+
+def feature_digest(table: "DataFrame") -> str:
+    """Döngü ve sütun sırasından bağımsız, kayıpsız sayısal SHA-256 üretir."""
+    ordered = table.sort_values("cycle_id")
+    columns = ["cycle_id", *sorted(c for c in ordered if c != "cycle_id")]
+    sha = hashlib.sha256(json.dumps(columns, ensure_ascii=False).encode("utf-8"))
+    for column in columns:
+        # Tam değerleri türden bağımsız yaz, kesirleri yuvarlamadan koru.
+        values = ordered[column].tolist()
+        tokens = (str(int(v)) if v == int(v) else float(v).hex() for v in values)
+        sha.update(b"\n")
+        sha.update("\n".join(tokens).encode("ascii"))
+    return sha.hexdigest()
 
 
 def digest(path: Path) -> str:
@@ -194,7 +207,8 @@ def publish(stage: Path) -> None:
         raise
 
 
-def finish_cv(train: ModuleType, signature: str, schema: dict[str, list[str]]) -> None:
+def finish_cv(train: ModuleType, signature: str, schema: dict[str, list[str]],
+              hashes: dict[str, str]) -> None:
     """Yeni seçim üretilmezse eski seçimi geri yükler ve testi engeller."""
     path = OUT / "selection.json"
     with TemporaryDirectory(dir=OUT) as folder:
@@ -203,7 +217,8 @@ def finish_cv(train: ModuleType, signature: str, schema: dict[str, list[str]]) -
             path.replace(old)
         try:
             train.select()
-            result = {"splits": signature, "columns": schema, "selection": selection()}
+            result = {"splits": signature, "columns": schema, "selection": selection(),
+                      "feature_sha256": hashes}
             record = Path(folder) / RECORD.name
             record.write_text(json.dumps(result, indent=2), encoding="utf-8")
             record.replace(RECORD)
@@ -247,8 +262,17 @@ def experiment(phase: str) -> None:
 
         tables = build(features, physics)
         schema = {k: list(df) for k, df in tables.items()}
-        if phase == "test" and schema != contract.get("columns"):
-            raise ValueError("CV özellik sütunları değişti.")
+        hashes = {k: feature_digest(df) for k, df in tables.items()}
+        if phase == "test":
+            for field, current, label in (("columns", schema, "sütunları"),
+                                          ("feature_sha256", hashes, "değerleri")):
+                saved_sets = contract.get(field)
+                if not isinstance(saved_sets, dict):
+                    raise ValueError(f"CV kaydında {field} eksik veya bozuk. Test engellendi.")
+                changed = [k for k in SETS if saved_sets.get(k) != current[k]]
+                if changed:
+                    raise ValueError(f"{', '.join(changed)} setinde CV özellik {label} değişti.")
+        compare(tables["B"], tables["C"], "B/C")
         for key, table in tables.items():
             table.to_csv(stage / f"features_{key}.csv", index=False, encoding="utf-8")
         publish(stage)
@@ -267,7 +291,7 @@ def experiment(phase: str) -> None:
                 raise RuntimeError(f"{phase} başarısız, set={key}, model={name}: {exc}") from exc
 
     if phase == "cv":
-        finish_cv(train, signature, schema)
+        finish_cv(train, signature, schema, hashes)
     else:
         train.summarize()
         LOCK.write_text('{"status":"completed"}', encoding="utf-8")

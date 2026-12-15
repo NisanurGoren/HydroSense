@@ -198,6 +198,52 @@ def test_changed_schema(env: ModuleType) -> None:
     assert env.run.call_count == 12
 
 
+@pytest.mark.parametrize("target", ["A", "B", "C"])
+def test_changed_value(env: ModuleType, target: str) -> None:
+    """Tek hücre değişikliğini eğitimden ve dosya yayımından önce yakalar."""
+    main.experiment("cv")
+    before = {p: p.read_bytes() for p in main.OUT.glob("features_*.csv")}
+    hashes = main.read_json(main.RECORD)["feature_sha256"]
+    assert set(hashes) == set("ABC") and all(len(h) == 64 for h in hashes.values())
+
+    def changed(raw: Path, key: str) -> pd.DataFrame:
+        """Tolerans içinde kalan tek bir fark üretir."""
+        df = signal(raw, key)
+        if key == target:
+            df.loc[0, "PS1_mean"] += 1e-10
+        return df
+
+    sys.modules["src.features"].signal = changed
+    env.run.reset_mock()
+    with pytest.raises(ValueError, match=f"{target} setinde.*değerleri"):
+        main.experiment("test")
+    env.run.assert_not_called()
+    assert not main.LOCK.exists()
+    assert all(p.read_bytes() == content for p, content in before.items())
+
+
+def test_stable_digest() -> None:
+    """Satır, sütun, işaretli sıfır ve eşdeğer sayı türleri özeti değiştirmez."""
+    df = pd.DataFrame({"cycle_id": [1, 0], "x": [2, 0], "z": [0.5, 1.25]})
+    other = df.iloc[::-1, ::-1].astype(float)
+    other.loc[1, "x"] = -0.0
+    assert main.feature_digest(df) == main.feature_digest(other)
+
+
+def test_interrupted_test(env: ModuleType) -> None:
+    """Yarım kalan bağımsız test yeniden eğitim başlatamaz."""
+    main.experiment("cv")
+    env.run.reset_mock()
+    env.run.side_effect = [None, ValueError("kesinti")]
+    with pytest.raises(RuntimeError, match="kesinti"):
+        main.experiment("test")
+    assert main.read_json(main.LOCK)["status"] == "started"
+    with pytest.raises(RuntimeError, match="Tekrar"):
+        main.experiment("test")
+    assert env.run.call_count == 2
+    env.summarize.assert_not_called()
+
+
 def test_group_leak(env: ModuleType) -> None:
     """Bir grubun test ve geliştirmeye yayılmasını önler."""
     data.prepare.return_value.loc[0, "fold"] = 0
