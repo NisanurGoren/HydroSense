@@ -180,8 +180,10 @@ def _prepare(raw: Path, force_quality: bool) -> pd.DataFrame:
     if metadata.exists() and report.exists():
         try:
             previous = json.loads(metadata.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            pass
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            previous = {}
+        if not isinstance(previous, dict):
+            previous = {}
     quality = None
     if (force_quality or previous.get("sensors") != signature
             or previous.get("quality_sha256") != hashlib.sha256(report.read_bytes()).hexdigest()):
@@ -189,6 +191,12 @@ def _prepare(raw: Path, force_quality: bool) -> pd.DataFrame:
 
     consecutive = consecutive_groups(profile)
     df, meta = split_cycles(y, consecutive)
+    if any((OUT / name).exists() for name in
+           ("cv_pending.json", "cv_contract.json", "test_status.json")):
+        saved = OUT / "splits.csv"
+        if not saved.is_file() or not df.equals(pd.read_csv(saved)):
+            raise ValueError("Kayıtlı deney bölmeleri farklı veya eksik. Çıktılar korunuyor.")
+        return df
     groups = df.groupby("group").agg(start=("cycle_id", "min"), end=("cycle_id", "max"),
                                      size=("cycle_id", "size")).reset_index()
     sizes = groups["size"]
@@ -206,7 +214,7 @@ def _prepare(raw: Path, force_quality: bool) -> pd.DataFrame:
         tables["data_quality"] = quality
     OUT.mkdir(exist_ok=True)
     for name, table in tables.items():
-        table.to_csv(OUT / f"{name}.csv", index=False, encoding="utf-8")
+        table.to_csv(OUT / f"{name}.csv", index=False, encoding="utf-8", lineterminator="\n")
     meta["quality_sha256"] = hashlib.sha256(report.read_bytes()).hexdigest()
     metadata.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     return df
