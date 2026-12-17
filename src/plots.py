@@ -136,13 +136,15 @@ def plot_matrix(counts: np.ndarray, percentages: np.ndarray, key: str, model: st
     fig = Figure(figsize=(8, 6))
     ax = fig.subplots()
     ax.imshow(percentages, cmap="Blues", vmin=0, vmax=100)
-    ax.set_title(f"Bağımsız test · {key} seti · {MODELS[model]}", fontsize=15, pad=18)
+    ax.set_title(f"Karmaşıklık Matrisi · Bağımsız test\n{key} seti · {MODELS[model]}",
+                 fontsize=16, pad=16, linespacing=1.4)
     ax.set_xticks(range(3), CLASSES)
     ax.set_yticks(range(3), [f"{c}\n(n={n})" for c, n in zip(CLASSES, counts.sum(axis=1))])
-    ax.set_xlabel("Tahmin edilen sınıf", labelpad=12)
-    ax.set_ylabel("Gerçek sınıf", labelpad=12)
+    ax.tick_params(labelsize=11)
+    ax.set_xlabel("Tahmin edilen sınıf", fontsize=12, labelpad=12)
+    ax.set_ylabel("Gerçek sınıf", fontsize=12, labelpad=12)
     for (i, j), pct in np.ndenumerate(percentages):
-        ax.text(j, i, f"{counts[i, j]}\n%{pct:.1f}", ha="center", va="center",
+        ax.text(j, i, f"{counts[i, j]}\n%{pct:.1f}".replace(".", ","), ha="center", va="center",
                 fontsize=14, color="white" if pct >= 60 else "#142B46")
     save(fig, out / "confusion_matrix.png")
 
@@ -159,11 +161,13 @@ def plot_comparison(cv: pd.DataFrame, models: list[str], out: Path) -> None:
     ax.set_ylabel("Makro F1", fontsize=12)
     top = (cv["f1_macro_mean"] + cv["f1_macro_std"]).max()
     ax.set_ylim(0, max(1, top * 1.08))
+    ax.yaxis.set_major_formatter(lambda value, _: f"{value:.1f}".replace(".", ","))
+    ax.tick_params(axis="y", labelsize=11)
     ax.set_axisbelow(True)
     ax.grid(axis="y", color="#DFE6ED")
     ax.spines[["top", "right"]].set_visible(False)
-    ax.set_title("Çapraz doğrulama · Ortalama ± standart sapma", fontsize=15, pad=16)
-    ax.legend(ncols=3, loc="upper center", bbox_to_anchor=(.5, -.10), frameon=False)
+    ax.set_title("Çapraz doğrulama · Ortalama ± standart sapma", fontsize=16, pad=16)
+    ax.legend(ncols=3, loc="upper center", bbox_to_anchor=(.5, -.10), frameon=False, fontsize=11)
     save(fig, out / "macro_f1_comparison.png")
 
 
@@ -174,26 +178,32 @@ def plot_table(frame: pd.DataFrame, cv: bool, out: Path) -> None:
     for (key, model), row in frame.iterrows():
         values = [f"{row[m + '_mean']:.4f} ± {row[m + '_std']:.4f}" if cv
                   else f"{row[m]:.4f}" for m in METRICS]
-        rows.append([key, MODELS[model], *values])
-    fig = Figure(figsize=(14, 1.4 + .43 * len(rows)))
+        rows.append([key, MODELS[model], *(value.replace(".", ",") for value in values)])
+    fig = Figure(figsize=(15, 1.5 + .48 * len(rows)))
     ax = fig.subplots()
     ax.set_axis_off()
     title = "Çapraz doğrulama · Ortalama ± standart sapma" if cv else "Bağımsız test"
     ax.set_title(title, fontsize=16, pad=16)
     table = ax.table(cellText=rows, colLabels=headers, cellLoc="center",
-                     colWidths=[.06, .15, .15, .15, .15, .15, .19], bbox=[0, 0, 1, 1])
+                     colWidths=[.055, .145, .16, .16, .16, .16, .16], bbox=[0, 0, 1, 1])
     table.auto_set_font_size(False)
-    table.set_fontsize(10)
+    table.set_fontsize(11)
     for (i, j), cell in table.get_celld().items():
         cell.set_edgecolor("white")
         if i == 0:
             cell.set_facecolor("#193751")
-            cell.set_text_props(color="white", weight="bold")
+            cell.set_text_props(color="white", weight="bold", fontsize=12)
             cell.set_height(cell.get_height() * 1.6)
         else:
             cell.set_facecolor("#EDF3F8" if i % 2 else "#F8FAFC")
             if j == 0:
                 cell.set_text_props(color=COLORS[rows[i - 1][0]], weight="bold")
+    fig.draw_without_rendering()
+    for i in range(1, len(rows)):
+        if rows[i - 1][0] != rows[i][0]:
+            y = table[i, 0].get_y()
+            ax.plot([0, 1], [y, y], transform=ax.transAxes, color="#193751",
+                    linewidth=.7, alpha=.55)
     save(fig, out / ("cv_results.png" if cv else "test_results.png"))
 
 
