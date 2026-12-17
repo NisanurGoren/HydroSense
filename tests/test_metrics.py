@@ -9,7 +9,7 @@ from src.metrics import score
 
 
 @pytest.mark.parametrize("container", [list, np.array])
-def test_prd_example(container):
+def test_classification_metrics(container):
     y_true = container([0, 1, 2, 2])
     y_pred = container([0, 1, 0, 2])
 
