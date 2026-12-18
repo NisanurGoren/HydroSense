@@ -1,7 +1,10 @@
 """HydroSense deney sonuçlarını doğrular ve rapor grafiklerini üretir."""
 
 import argparse
+import hashlib
 import json
+import re
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +19,7 @@ COLORS = {"A": "#28528B", "B": "#D57B25", "C": "#178477"}
 METRICS = ("accuracy", "precision_macro", "recall_macro", "f1_macro", "recall_2")
 CLASSES = ("Kaçak yok", "Zayıf kaçak", "Şiddetli kaçak")
 LIMIT = -0.02
+CONDITIONS = ["cooler", "valve", "accumulator"]
 
 
 def read_csv(path: Path, columns: list[str]) -> pd.DataFrame:
@@ -88,7 +92,8 @@ def read_predictions(root: Path, key: str, model: str) -> pd.DataFrame:
     return pred
 
 
-def attach_conditions(pred: pd.DataFrame, profile_path: Path) -> pd.DataFrame:
+def attach_conditions(pred: pd.DataFrame, profile_path: Path, *,
+                      split_root: Path | None = None) -> pd.DataFrame:
     if pred.empty:
         raise ValueError("Test tahmin tablosu boş.")
     if "fold" not in pred or not pred["fold"].eq(-1).fillna(False).all():
@@ -102,9 +107,28 @@ def attach_conditions(pred: pd.DataFrame, profile_path: Path) -> pd.DataFrame:
 
     if not profile_path.is_file():
         raise FileNotFoundError(f"Eksik profil dosyası: {profile_path}")
-    lines = profile_path.read_text(encoding="utf-8").splitlines()
+    raw = profile_path.read_bytes()
+    lines = raw.decode("utf-8").splitlines()
     if not lines or any(not line.strip() for line in lines):
         raise ValueError(f"{profile_path}: profil dosyası boş veya boş satır içeriyor.")
+    if split_root is not None:
+        cycles = read_csv(split_root / "splits.csv", ["cycle_id"])["cycle_id"]
+        if not np.array_equal(np.sort(cycles), np.arange(len(lines))):
+            raise ValueError("Profil satırları splits.csv içindeki cycle_id değerleriyle uyuşmuyor.")
+        metadata = split_root / "split_metadata.json"
+        if not metadata.is_file():
+            raise FileNotFoundError(f"Profil doğrulaması için gerekli dosya bulunamadı: {metadata}")
+        try:
+            meta = json.loads(metadata.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{metadata}: geçerli UTF-8 JSON bekleniyor.") from exc
+        if not isinstance(meta, dict) or "profile_sha256" not in meta:
+            raise ValueError(f"{metadata}: profile_sha256 alanı eksik.")
+        digest = meta["profile_sha256"]
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise ValueError(f"{metadata}: geçersiz profile_sha256 değeri.")
+        if digest.lower() != hashlib.sha256(raw).hexdigest():
+            raise ValueError(f"Profil dosyası {metadata} içindeki profile_sha256 ile uyuşmuyor.")
     try:
         values = np.loadtxt(lines, delimiter="\t", usecols=(0, 1, 3), ndmin=2, comments=None)
     except ValueError as exc:
@@ -114,10 +138,9 @@ def attach_conditions(pred: pd.DataFrame, profile_path: Path) -> pd.DataFrame:
     if (ids >= len(values)).any():
         raise ValueError("cycle_id profil satır aralığının dışında.")
 
-    columns = ["cooler", "valve", "accumulator"]
-    conditions = pd.DataFrame(values, columns=columns).rename_axis("cycle_id")
+    conditions = pd.DataFrame(values, columns=CONDITIONS).rename_axis("cycle_id")
     result = pred.join(conditions, on="cycle_id", how="left", validate="one_to_one")
-    if len(result) != len(pred) or result[columns].isna().any().any():
+    if len(result) != len(pred) or result[CONDITIONS].isna().any().any():
         raise ValueError("Test tahminleri ile profil bilgileri eksiksiz eşleşmedi.")
     return result
 
@@ -129,6 +152,27 @@ def matrix_values(pred: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     totals = counts.sum(axis=1, keepdims=True)
     percentages = np.divide(100.0 * counts, totals, out=np.zeros((3, 3)), where=totals > 0)
     return counts, percentages
+
+
+def condition_errors(pred: pd.DataFrame) -> pd.DataFrame:
+    counts, _ = matrix_values(pred)
+    severe = pred["y_true"].eq(2)
+    flags = pd.DataFrame({
+        "n_samples": 1,
+        "n_errors": pred["y_true"].ne(pred["y_pred"]),
+        "n_severe": severe,
+        "severe_to_0": severe & pred["y_pred"].eq(0),
+        "severe_to_1": severe & pred["y_pred"].eq(1),
+    })
+    expected = [len(pred), len(pred) - counts.trace(), counts[2].sum(), counts[2, 0], counts[2, 1]]
+    tables = []
+    for condition in CONDITIONS:
+        totals = flags.groupby(pred[condition], observed=True).sum()
+        if not np.array_equal(totals.sum(), expected):
+            raise ValueError(f"{condition}: hata analizi toplamları test tahminleriyle uyuşmuyor.")
+        totals.insert(2, "error_rate", totals["n_errors"] / totals["n_samples"])
+        tables.append(totals)
+    return pd.concat(tables, keys=CONDITIONS, names=["condition", "value"]).reset_index()
 
 
 def read_deltas(root: Path, models: list[str], cv: pd.DataFrame,
@@ -255,7 +299,7 @@ def report(counts: np.ndarray, deltas: pd.DataFrame) -> None:
             print(f"  {phase.upper()}  " + "    ".join(pairs))
 
 
-def generate(root: Path, failed_model: str | None = None) -> None:
+def generate(root: Path, failed_model: str | None = None, profile_path: Path | None = None) -> None:
     if failed_model is not None and failed_model not in MODELS:
         raise ValueError("Geçersiz arızalı model adı.")
     models = [m for m in MODELS if m != failed_model]
@@ -269,6 +313,13 @@ def generate(root: Path, failed_model: str | None = None) -> None:
             raise ValueError(f"test_summary.csv: {key} {model} için {metric} tahminlerle uyuşmuyor.")
     counts, percentages = matrix_values(pred)
     deltas = read_deltas(root, models, cv, test)
+    errors = None
+    default_profile = root.parent / "data" / "raw" / "profile.txt"
+    if profile_path is not None or default_profile.is_file():
+        errors = condition_errors(attach_conditions(pred, profile_path or default_profile,
+                                                    split_root=root))
+    else:
+        warnings.warn(f"{default_profile} bulunamadı, condition_errors.csv üretilmedi.")
 
     out = root / "plots"
     out.mkdir(exist_ok=True)
@@ -276,6 +327,8 @@ def generate(root: Path, failed_model: str | None = None) -> None:
     plot_comparison(cv, models, out)
     plot_table(cv, True, out)
     plot_table(test, False, out)
+    if errors is not None:
+        errors.to_csv(out / "condition_errors.csv", index=False, encoding="utf-8")
     report(counts, deltas)
 
 
@@ -285,7 +338,7 @@ def main() -> None:
                         help="Belgelenmiş arıza nedeniyle üç setten çıkarılan model")
     args = parser.parse_args()
     try:
-        generate(Path("artifacts"), args.failed_model)
+        generate(Path("artifacts"), args.failed_model, Path("data/raw/profile.txt"))
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
