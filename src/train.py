@@ -1,11 +1,13 @@
 """PRD §5 sözleşmesiyle sızıntısız CV ve bağımsız test eğitim döngüsü."""
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator
 
 from src import classical, metrics
 
@@ -13,6 +15,85 @@ OUT = Path("artifacts")
 METRICS = ("accuracy", "precision_macro", "recall_macro", "f1_macro", "recall_2")
 RUN_COLUMNS = ["set", "model", "fold", *METRICS, "fit_s"]
 PRED_COLUMNS = ["cycle_id", "set", "model", "fold", "y_true", "y_pred"]
+MODELS = ("rf", "knn", "svm", "mlp")
+SETS = {"A": (17, 68), "B": (17, 93), "C": (4, 29)}
+
+
+def _params(value):
+    """Pipeline dahil sabit estimator ayarlarını JSON için kayıpsız açar."""
+    if isinstance(value, BaseEstimator):
+        return {"class": f"{type(value).__module__}.{type(value).__name__}",
+                "params": _params(value.get_params(deep=False))}
+    if isinstance(value, dict):
+        return {key: _params(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_params(item) for item in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def select() -> None:
+    """12 tam CV deneyini özetler ve yalnız CV puanlarıyla adayı seçer.
+
+    Eksik tek dosya model çıkarma istisnasını başlatmaz. Tüm doğrulamalar
+    bitmeden önceki özet veya seçim dosyalarının üzerine yazılmaz.
+    """
+    summaries = []
+    for set_id in SETS:
+        for name in MODELS:
+            path = OUT / "runs" / f"{set_id}_{name}_cv.csv"
+            try:
+                table = pd.read_csv(path, float_precision="round_trip")
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"{path}: CV dosyası eksik veya bozuk.") from exc
+            if (list(table) != RUN_COLUMNS or len(table) != 5
+                    or not table["set"].eq(set_id).all()
+                    or not table.model.eq(name).all()):
+                raise ValueError(f"{path}: CV şeması, set/model veya satır sayısı hatalı.")
+            numeric = table[["fold", *METRICS, "fit_s"]]
+            if (any(t.kind not in "iuf" for t in numeric.dtypes)
+                    or not np.isfinite(numeric.to_numpy(dtype=float)).all()
+                    or set(table.fold) != set(range(5))
+                    or not table[list(METRICS)].ge(0).all().all()
+                    or not table[list(METRICS)].le(1).all().all()
+                    or (table.fit_s < 0).any()):
+                raise ValueError(f"{path}: beş tekil CV katı ve geçerli metrik/süre gerekli.")
+            table = table.sort_values("fold")
+            row = {"set": set_id, "model": name}
+            for metric in (*METRICS, "fit_s"):
+                row[f"{metric}_mean"] = float(table[metric].mean())
+                row[f"{metric}_std"] = float(table[metric].std(ddof=1))
+            summaries.append(row)
+
+    summary = pd.DataFrame(summaries)
+    # Azalan F1/recall; artan kanal sayısı, set adı ve model adı.
+    ranked = summary.assign(channels=summary["set"].map(lambda s: SETS[s][0])).sort_values(
+        ["f1_macro_mean", "recall_2_mean", "channels", "set", "model"],
+        ascending=[False, False, True, True, True],
+    )
+    winner = ranked.iloc[0]
+    configurations = {f"{s}_{m}": _params(classical.build(m)) for s in SETS for m in MODELS}
+    selection = {
+        "set": winner["set"], "model": winner["model"],
+        "f1_macro_mean": float(winner.f1_macro_mean),
+        "recall_2_mean": float(winner.recall_2_mean),
+        "params": {
+            "configurations": configurations,
+            "sets": {s: {"channels": n, "features": p} for s, (n, p) in SETS.items()},
+            "selection_order": ["f1_macro_mean desc", "recall_2_mean desc", "channels asc",
+                                "set asc", "model asc"],
+        },
+    }
+    with TemporaryDirectory(dir=OUT) as folder:
+        stage = Path(folder)
+        summary.to_csv(stage / "cv_summary.csv", index=False, encoding="utf-8")
+        (stage / "selection.json").write_text(
+            json.dumps(selection, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        for filename in ("cv_summary.csv", "selection.json"):
+            (stage / filename).replace(OUT / filename)
 
 
 def _join(features: pd.DataFrame, splits: pd.DataFrame) -> pd.DataFrame:

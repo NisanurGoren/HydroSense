@@ -1,7 +1,7 @@
 # Işıl - ilk bağımsız adım
 
 Dal: `feature/03-models`; başlangıç ve PR hedefi: `develop`.
-Kapsam: kişisel PRD §1, adım 1-3. Yalnız `src/classical.py`,
+Kapsam: kişisel PRD §1, adım 1-4. Yalnız `src/classical.py`,
 `src/train.py`, `tests/test_train.py` ve bu kişisel belge eklenmiştir.
 
 ## Model oluşturma (Mert ve Nisanur için)
@@ -81,10 +81,44 @@ Doğrulama ortamı: Python 3.12.16, NumPy 2.3.5, pandas 2.2.3,
 scikit-learn 1.8.0, pytest 9.2.0. Ortak requirements.txt değiştirilmedi;
 depodaki sabitlenmiş sürümlerle temiz kurulum bu adımda sınanmadı.
 
+## CV özeti ve model seçimi
+
+```python
+from src.train import select
+
+select()  # Beyza'nın mevcut ana komutu CV sonunda zaten çağırır.
+```
+
+Girdi: `artifacts/runs/{A,B,C}_{rf,knn,svm,mlp}_cv.csv` biçiminde
+12 dosya. Her dosya ortak runs şemasında tam beş satır ve tekil 0-4
+katlarını içermelidir. Dosya adındaki set/model ile içerik uyuşmalıdır.
+Metrikler sonlu ve [0,1], fit_s sonlu ve negatif olmayan değer olmalıdır.
+Eksik veya geçersiz tek dosya bile seçimi durdurur; önceki özet ve seçim
+doğrulama hatasında korunur. Model çıkarma istisnası otomatik uygulanmaz.
+
+Çıktı `artifacts/cv_summary.csv`: 12 satır, 14 sütun. İlk iki sütun
+set,model; ardından accuracy, precision_macro, recall_macro, f1_macro,
+recall_2 ve fit_s için sırayla `_mean`, `_std` sütunları gelir.
+Standart sapma `ddof=1` ile hesaplanır.
+
+Seçim sırası: en yüksek f1_macro_mean, en yüksek recall_2_mean, daha az
+kanal, artan set adı, artan model adı. Puanlar yuvarlanmadan karşılaştırılır.
+Test dosyaları seçim sırasında okunmaz.
+
+`artifacts/selection.json` anahtarları set, model, f1_macro_mean,
+recall_2_mean ve params'tır. params altında 12 yapılandırmanın estimator
+sınıfları ve bütün sabit parametreleri (Pipeline alt adımları dahil),
+setlerin kanal/özellik sayıları ve seçim sırası kaydedilir.
+Seçim sırasında estimator oluşturulur, eğitim yapılmaz.
+
+Bu aşamanın testleri bilinen puanlara sahip 12 yapay CSV üretir;
+özet, örnek standart sapma, bütün eşitlik kuralları, küçük puan farkı,
+eksik/bozuk dosya ve mevcut ana komutun seçim kaydı sözleşmesi doğrulanır.
+
 ## Sonraki adım ve sınırlar
 
-Bu ilk teslimde `select()`, `summarize()`, `deltas()` ve isteğe bağlı
-permütasyon analizi henüz yoktur. Dolayısıyla bütün 12 CV deneyi ve
-CV sonu seçim akışı tamamlanmış sayılmaz. Gerçek sinyal/fiziksel özellik
-tablolarıyla sonuç üretilmedi. Sonraki adım aynı dalda, kişisel PRD §1
-adım 4 uyarınca 12 dosyanın bütünlüğünü kontrol eden seçim akışıdır.
+`summarize()`, `deltas()` ve isteğe bağlı permütasyon analizi henüz yoktur.
+Gerçek sinyal/fiziksel özellik tablolarıyla sonuç üretilmedi. Seçim kodunun
+geliştirilmesi bağımsız tamamlandı; gerçek seçim için 12 gerçek CV sonucu
+gerekir. Sonraki adım aynı dalda kişisel PRD §2 adım 5 kapsamındaki test
+özeti ve set farklarının hesaplanmasıdır.

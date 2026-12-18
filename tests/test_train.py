@@ -1,5 +1,6 @@
 """Işıl'ın modelleri, anahtar eşleştirmesi ve sızıntı kontrolleri."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -182,3 +183,129 @@ def test_bad_score_rejected(tables, monkeypatch):
     with pytest.raises(ValueError, match="score"):
         train.run(*tables, "knn", "A", "cv")
     assert not train.OUT.exists()
+
+
+@pytest.fixture
+def cv_files(tmp_path, monkeypatch):
+    """Eğitim yapmadan, bilinen metriklere sahip 12 CV dosyası kurar."""
+    monkeypatch.chdir(tmp_path)
+    folder = train.OUT / "runs"
+    folder.mkdir(parents=True)
+    for set_id in train.SETS:
+        for name in train.MODELS:
+            rows = [dict(set=set_id, model=name, fold=k,
+                         **{metric: 0.1 * (k + 1) for metric in train.METRICS}, fit_s=k + 1)
+                    for k in range(5)]
+            pd.DataFrame(rows, columns=train.RUN_COLUMNS).to_csv(
+                folder / f"{set_id}_{name}_cv.csv", index=False)
+    return folder
+
+
+def test_selection_summary_and_all_fixed_settings(cv_files):
+    train.select()
+    summary = pd.read_csv(train.OUT / "cv_summary.csv")
+    assert len(summary) == 12 and not summary.duplicated(["set", "model"]).any()
+    assert list(summary) == ["set", "model", *[
+        f"{metric}_{suffix}" for metric in (*train.METRICS, "fit_s") for suffix in ("mean", "std")]]
+    for metric in train.METRICS:
+        np.testing.assert_allclose(summary[f"{metric}_mean"], 0.3)
+        np.testing.assert_allclose(summary[f"{metric}_std"], np.std([.1, .2, .3, .4, .5], ddof=1))
+    np.testing.assert_allclose(summary.fit_s_mean, 3)
+    np.testing.assert_allclose(summary.fit_s_std, np.std([1, 2, 3, 4, 5], ddof=1))
+    selected = json.loads((train.OUT / "selection.json").read_text())
+    assert set(selected) == {"set", "model", "f1_macro_mean", "recall_2_mean", "params"}
+    assert (selected["set"], selected["model"]) == ("C", "knn")
+    configs = selected["params"]["configurations"]
+    assert set(configs) == {f"{s}_{m}" for s in train.SETS for m in train.MODELS}
+    assert configs["A_rf"]["params"]["n_estimators"] == 150
+    assert configs["B_rf"]["params"]["random_state"] == 42
+    assert configs["C_knn"]["params"]["steps"][1][1]["params"]["n_neighbors"] == 5
+    assert configs["B_svm"]["params"]["steps"][1][1]["params"]["C"] == 1
+    assert configs["B_mlp"]["params"]["steps"][1][1]["params"]["hidden_layer_sizes"] == [64, 32]
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("f1", ("A", "rf")), ("recall", ("B", "svm")),
+    ("channels", ("C", "knn")), ("set_name", ("A", "knn")),
+    ("model_name", ("C", "knn")), ("precision", ("B", "rf")),
+])
+def test_selection_order_without_rounding(cv_files, case, expected):
+    for path in cv_files.glob("*_cv.csv"):
+        df = pd.read_csv(path)
+        df[list(train.METRICS)] = 0.5
+        if case == "f1" and path.stem == "A_rf_cv":
+            df["f1_macro"] = 0.6
+        elif case == "recall" and path.stem == "B_svm_cv":
+            df["recall_2"] = 0.6
+        elif case == "set_name" and not path.stem.startswith("C_"):
+            df["f1_macro"] = 0.6
+        elif case == "precision" and path.stem == "B_rf_cv":
+            df["f1_macro"] = 0.50000000000001
+        df.to_csv(path, index=False)
+    # Test puanları seçimde okunmamalı.
+    (cv_files / "A_rf_test.csv").write_text("invalid test results")
+    train.select()
+    selected = json.loads((train.OUT / "selection.json").read_text())
+    assert (selected["set"], selected["model"]) == expected
+    if case == "precision":
+        assert selected["f1_macro_mean"] > 0.5
+
+
+@pytest.mark.parametrize("case", ["missing", "duplicate_fold", "test_fold", "fractional_fold",
+                                  "missing_fold", "extra_fold", "model", "set", "schema",
+                                  "nan", "inf", "negative_fit", "out_of_range", "text"])
+def test_incomplete_cv_preserves_previous_selection(cv_files, case):
+    path = cv_files / "C_mlp_cv.csv"
+    df = pd.read_csv(path)
+    if case == "missing":
+        path.unlink()
+    elif case == "duplicate_fold":
+        df.loc[0, "fold"] = 1
+    elif case == "test_fold":
+        df.loc[0, "fold"] = -1
+    elif case == "fractional_fold":
+        df["fold"] = df.fold.astype(float) + 0.5
+    elif case == "missing_fold":
+        df = df.iloc[:-1]
+    elif case == "extra_fold":
+        df = pd.concat([df, df.iloc[:1]])
+    elif case == "model":
+        df["model"] = "rf"
+    elif case == "set":
+        df["set"] = "A"
+    elif case == "schema":
+        df = df.drop(columns="accuracy")
+    elif case in ("nan", "inf"):
+        df.loc[0, "recall_2"] = float(case)
+    elif case == "negative_fit":
+        df.loc[0, "fit_s"] = -1
+    elif case == "out_of_range":
+        df.loc[0, "f1_macro"] = 1.01
+    elif case == "text":
+        df["fit_s"] = "bad"
+    if case != "missing":
+        df.to_csv(path, index=False)
+    paths = [train.OUT / "cv_summary.csv", train.OUT / "selection.json"]
+    for output in paths:
+        output.write_text("previous version")
+    with pytest.raises(ValueError, match="C_mlp_cv.csv"):
+        train.select()
+    assert all(output.read_text() == "previous version" for output in paths)
+
+
+def test_select_without_artifacts_fails_cleanly(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="A_rf_cv.csv"):
+        train.select()
+    assert not train.OUT.exists()
+
+
+def test_select_is_repeatable_and_matches_main_contract(cv_files):
+    from src import main
+
+    train.select()
+    first = (train.OUT / "selection.json").read_bytes()
+    digest = main.selection()
+    train.select()
+    assert (train.OUT / "selection.json").read_bytes() == first
+    assert main.selection() == digest
