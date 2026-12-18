@@ -120,8 +120,6 @@ def benchmark(
     3 özellik seti + 12 model-set çifti için 3'er tekrarlı (toplam 45 kayıt)
     enerji ve karbon ölçümü yapar.
     """
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import StandardScaler
     from src.classical import build as build_classical
     from src.features import combine, signal
     from src.neural import build as build_neural
@@ -154,9 +152,9 @@ def benchmark(
     # 2. Model eğitim ölçümleri (fit_{set_id}_{model})
     model_builders: dict[str, Callable[[], Any]] = {
         "rf": lambda: build_classical("rf"),
-        "knn": lambda: make_pipeline(StandardScaler(), build_classical("knn")),
-        "svm": lambda: make_pipeline(StandardScaler(), build_neural("svm")),
-        "mlp": lambda: make_pipeline(StandardScaler(), build_neural("mlp")),
+        "knn": lambda: build_classical("knn"),
+        "svm": lambda: build_neural("svm"),
+        "mlp": lambda: build_neural("mlp"),
     }
 
     for set_id in ("A", "B", "C"):

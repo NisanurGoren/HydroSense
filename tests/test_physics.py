@@ -38,10 +38,10 @@ def test_physical_set_b_and_c_acceptance_values(tmp_path: Path, set_id: str) -> 
 
     assert list(df.columns) == ["cycle_id", *PHYSICAL_COLUMNS]
     assert df.shape == (3, 5)
-    assert np.allclose(df["EPS1_energy_wh"], 10.0)
-    assert np.allclose(df["FS1_volume_l"], 12.0)
-    assert np.allclose(df["PS1_delta_bar"], 40.0)
-    assert np.allclose(df["FS1_delta_lpm"], 0.0)
+    assert np.allclose(df["EPS1__energy_wh"], 10.0)
+    assert np.allclose(df["FS1__volume_l"], 12.0)
+    assert np.allclose(df["PS1__delta_bar"], 40.0)
+    assert np.allclose(df["FS1__delta_lpm"], 0.0)
 
 
 def test_physical_invalid_set_id_raises(tmp_path: Path) -> None:

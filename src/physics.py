@@ -3,10 +3,10 @@ import numpy as np
 import pandas as pd
 
 PHYSICAL_COLUMNS = [
-    "EPS1_energy_wh",
-    "FS1_volume_l",
-    "PS1_delta_bar",
-    "FS1_delta_lpm",
+    "EPS1__energy_wh",
+    "FS1__volume_l",
+    "PS1__delta_bar",
+    "FS1__delta_lpm",
 ]
 
 
@@ -59,9 +59,9 @@ def physical(raw: Path, set_id: str) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "cycle_id": cycle_id,
-            "EPS1_energy_wh": eps1_energy_wh,
-            "FS1_volume_l": fs1_volume_l,
-            "PS1_delta_bar": ps1_delta_bar,
-            "FS1_delta_lpm": fs1_delta_lpm,
+            "EPS1__energy_wh": eps1_energy_wh,
+            "FS1__volume_l": fs1_volume_l,
+            "PS1__delta_bar": ps1_delta_bar,
+            "FS1__delta_lpm": fs1_delta_lpm,
         }
     )
