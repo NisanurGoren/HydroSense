@@ -134,3 +134,61 @@ def test_iqr() -> None:
     assert (stats["lower"], stats["upper"]) == (-2, 6)
     assert stats["outside_count"] == 1 and stats["outside_pct"] == 20
     np.testing.assert_array_equal(a, original)
+
+
+def test_seed_order(raw: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """İlk on tohumun iç bölmelerini reddedip gerçek 52. tohumla tamamlar."""
+    original = data.inner_folds
+    tried = []
+
+    def delayed(y, groups, dev, test, seed):
+        tried.append(seed)
+        if seed == 52:
+            return original(y, groups, dev, test, seed)
+        return None
+
+    monkeypatch.setattr(data, "inner_folds", delayed)
+    data.prepare(raw)
+    meta = json.loads((data.OUT / "split_metadata.json").read_text(encoding="utf-8"))
+    assert list(dict.fromkeys(tried)) == list(range(42, 53))
+    assert tried == sorted(tried)
+    assert meta["random_state"] == 52 and meta["fallback_reason"]
+    assert meta["grouping"] == "consecutive"
+
+
+def test_block_fallback(raw: Path) -> None:
+    """Üç ardışık koşul yetmediğinde 20 döngülük bloklara geçilir."""
+    profile = data.read_profile(raw)
+    profile[:, 2] = np.arange(len(profile)) // 735
+    np.savetxt(raw / "profile.txt", profile, delimiter="\t")
+    df = data.prepare(raw)
+    meta = json.loads((data.OUT / "split_metadata.json").read_text(encoding="utf-8"))
+    assert meta["grouping"] == "blocks_20" and meta["consecutive_groups"] == 3
+    assert meta["fallback_reason"] and meta["random_state"] == 42
+    np.testing.assert_array_equal(df.group, df.cycle_id // 20)
+    assert df.groupby("group").fold.nunique().max() == 1
+    assert (df.groupby("fold").y.nunique() == 3).all()
+
+
+def test_no_valid_partition(raw: Path) -> None:
+    """Tek blokta yoğunlaşan nadir sınıfla iki yöntemin de başarısızlığını sınar."""
+    profile = data.read_profile(raw)
+    profile[:, 2] = np.arange(len(profile)) // 100 % 2
+    profile[:10, 2] = 2
+    np.savetxt(raw / "profile.txt", profile, delimiter="\t")
+    with pytest.raises(ValueError, match="geçerli bölme bulunamadı"):
+        data.prepare(raw)
+    assert not data.OUT.exists()
+
+
+def test_protected_splits(raw: Path) -> None:
+    """Doğrudan hazırlama mevcut deney bölmelerini değiştiremez."""
+    data.prepare(raw)
+    (data.OUT / "cv_contract.json").write_text("{}")
+    before = (data.OUT / "splits.csv").read_bytes()
+    profile = data.read_profile(raw)
+    profile[:, 2] = (profile[:, 2] + 1) % 3
+    np.savetxt(raw / "profile.txt", profile, delimiter="\t")
+    with pytest.raises(ValueError, match="bölmeleri"):
+        data.prepare(raw)
+    assert before == (data.OUT / "splits.csv").read_bytes()

@@ -22,6 +22,7 @@ MODELS = ("rf", "knn", "svm", "mlp")
 PHYSICAL = ["EPS1__energy_wh", "FS1__volume_l", "PS1__delta_bar", "FS1__delta_lpm"]
 RECORD = OUT / "cv_contract.json"
 LOCK = OUT / "test_status.json"
+CV_PENDING = OUT / "cv_pending.json"
 
 
 def load(name: str, phase: str) -> ModuleType:
@@ -61,6 +62,8 @@ def validate_splits(df: "DataFrame") -> "DataFrame":
         raise ValueError("Geçersiz sınıf veya fold.")
     if (df.groupby("group").fold.nunique() != 1).any():
         raise ValueError("Aynı grup birden fazla bölümde.")
+    if (df.groupby("fold").y.nunique() != 3).any():
+        raise ValueError("Her doğrulama katında ve testte üç sınıf bulunmalı.")
     return df
 
 
@@ -138,8 +141,17 @@ def feature_digest(table: "DataFrame") -> str:
 
 
 def digest(path: Path) -> str:
-    """Dosya içeriğinin SHA-256 özetini döndürür."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Metin çıktılarını LF ve CRLF farkından bağımsız özetler."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def result_files() -> dict[str, str]:
+    """Deney çıktılarının göreli yollarını ve özetlerini kaydeder."""
+    files = [OUT / name for name in ("cv_summary.csv", "test_summary.csv",
+             "set_deltas.csv", "runs.csv", "predictions.csv")]
+    for folder in ("runs", "predictions"):
+        files.extend((OUT / folder).rglob("*.csv"))
+    return {p.relative_to(OUT).as_posix(): digest(p) for p in files if p.is_file()}
 
 
 def read_json(path: Path) -> dict:
@@ -209,34 +221,34 @@ def publish(stage: Path) -> None:
 
 def finish_cv(train: ModuleType, signature: str, schema: dict[str, list[str]],
               hashes: dict[str, str]) -> None:
-    """Yeni seçim üretilmezse eski seçimi geri yükler ve testi engeller."""
-    path = OUT / "selection.json"
-    with TemporaryDirectory(dir=OUT) as folder:
-        old = Path(folder) / path.name
-        if path.exists():
-            path.replace(old)
-        try:
-            train.select()
-            result = {"splits": signature, "columns": schema, "selection": selection(),
-                      "feature_sha256": hashes}
-            record = Path(folder) / RECORD.name
-            record.write_text(json.dumps(result, indent=2), encoding="utf-8")
-            record.replace(RECORD)
-        except Exception:
-            if old.exists():
-                old.replace(path)
-            raise
+    """Başarılı seçimden sonra bekleyen CV kaydını atomik olarak yayımlar."""
+    train.select()
+    result = {"splits": signature, "columns": schema, "selection": selection(),
+              "feature_sha256": hashes, "results": result_files()}
+    CV_PENDING.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    CV_PENDING.replace(RECORD)
 
 
 def experiment(phase: str) -> None:
     """İstenen aşamayı doğrulanmış verilerle ve tek seferlik test korumasıyla yürütür."""
-    if phase == "test":
+    if phase not in ("cv", "test", "energy"):
+        raise ValueError("Geçersiz aşama.")
+    if phase in ("cv", "test"):
         if LOCK.exists():
             raise RuntimeError("Bağımsız test başlamış veya tamamlanmış. Tekrar engellendi.")
+        if CV_PENDING.exists():
+            raise RuntimeError("Yarım kalan CV kaydı var. Çıktıları inceleyin.")
+    if phase == "cv":
+        if RECORD.exists() or (OUT / "selection.json").exists() or result_files():
+            raise ValueError("Önceki cv_contract.json, selection.json veya deney çıktıları var. "
+                             "Yeni CV için ayrı ve temiz bir çalışma dizini kullanın.")
+    if phase == "test":
         selected = selection()
         contract = read_json(RECORD)
         if selected != contract.get("selection"):
             raise ValueError("CV seçimi değişti.")
+        if contract.get("results") != result_files():
+            raise ValueError("CV sonuç dosyaları değişti veya doğrulama kaydı eksik.")
     if phase == "energy":
         print("Enerji ölçümü sırasında eş zamanlı başka eğitim çalıştırmayın.", flush=True)
         energy = load("energy", phase)
@@ -275,13 +287,10 @@ def experiment(phase: str) -> None:
         compare(tables["B"], tables["C"], "B/C")
         for key, table in tables.items():
             table.to_csv(stage / f"features_{key}.csv", index=False, encoding="utf-8")
-        publish(stage)
-
-    if phase == "test":
-        with LOCK.open("x", encoding="utf-8") as handle:
+        marker = LOCK if phase == "test" else CV_PENDING
+        with marker.open("x", encoding="utf-8") as handle:
             json.dump({"status": "started"}, handle)
-    else:
-        RECORD.unlink(missing_ok=True)
+        publish(stage)
 
     for key, table in tables.items():
         for name in MODELS:

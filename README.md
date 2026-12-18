@@ -98,12 +98,20 @@ Ham veri ve ekip modülleri olmadan geçici dizinlerde çalışır. Yapay tahmin
 | Gerçek veri analizi | classes.csv, data_quality.csv, groups.csv, splits.csv, fold_summary.csv, split_metadata.json |
 | Özellik entegrasyonu | features_A.csv, features_B.csv, features_C.csv |
 | CV ve seçim | cv_summary.csv, selection.json, cv_contract.json |
-| Eğitim ve değerlendirme | runs.csv, predictions.csv, test_status.json |
+| Eğitim ve değerlendirme | runs/ ve predictions/ altında her aşama için 12'şer CSV, test_summary.csv, set_deltas.csv, test_status.json |
 | Enerji | energy.csv |
 
 Sürümler requirements.txt içinde sabittir. Profil özeti, tohum ve grup bilgileri split_metadata.json içinde tutulur. Aynı çalışma dizininde aşamaları eş zamanlı yürütmeyin. Ham veriyi ve deney çıktılarını Git'e eklemeyin.
 
 `cv_contract.json` bölme ve seçim dosyalarının SHA-256 özetlerini, sıralı sütun adlarını ve `feature_sha256` altında A, B, C tablolarının ayrı özetlerini saklar. Özet için satırlar cycle_id ile, özellikler adlarıyla sıralanır. Tam değerler ondalık tamsayı, kesirler kayıpsız onaltılık kayan nokta biçiminde yazılır. Modelin sütun sırası ayrıca denetlenir. Test öncesinde yeniden üretilen tablolarda tek bir değer bile değişirse dosyalar yayımlanmadan ve eğitim başlamadan işlem durur. Eski CV kaydında özetler eksikse bağımsız test henüz başlamamışken CV'yi yeniden çalıştırın.
+
+## Deney kayıtlarının korunması
+
+Normal planda CV ve test özetlerinde 12'şer yapılandırma, set_deltas.csv içinde 16 satır beklenir. Bunlar teslim hedefleridir. Yapay testler gerçek eğitim modülünün çıktılarını doğrulamaz.
+
+CV başlamadan önce önceki seçim, sözleşme ve deney çıktıları denetlenir. CV sırasında `cv_pending.json` bulunur. Seçim başarıyla tamamlanınca bu kayıt `cv_contract.json` olur. Sözleşme, mevcut sonuç ve tahmin CSV'lerinin yollarını ve SHA-256 özetlerini de saklar. LF ve CRLF satır sonları eşdeğer kabul edilir. Bağımsız testten önce dosya eklenmesi, silinmesi veya içerik değişmesi işlemi durdurur.
+
+Kesintiden sonra bekleyen CV kaydını ve kısmi çıktıları birlikte koruyun. Bağımsız teste hiç başlanmadığını doğruladıktan sonra gerekiyorsa aynı girdilerle temiz bir çalışma dizininde yeni CV başlatın. Eski kayıtları silmeyin. Test kilidi varken yeni CV de engellenir. Kayıtlı deney varsa doğrudan veri hazırlama mevcut bölmeleri karşılaştırır ve dosyaları yeniden yazmaz.
 
 ## Bağımsız test kesintisinden kurtarma
 
