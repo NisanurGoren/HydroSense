@@ -88,6 +88,40 @@ def read_predictions(root: Path, key: str, model: str) -> pd.DataFrame:
     return pred
 
 
+def attach_conditions(pred: pd.DataFrame, profile_path: Path) -> pd.DataFrame:
+    if pred.empty:
+        raise ValueError("Test tahmin tablosu boş.")
+    if "fold" not in pred or not pred["fold"].eq(-1).fillna(False).all():
+        raise ValueError("Tüm test tahminlerinde fold=-1 olmalı.")
+    if "cycle_id" not in pred or pred["cycle_id"].isna().any() or not pred["cycle_id"].is_unique:
+        raise ValueError("Test tahminlerinde eksik veya yinelenen cycle_id.")
+    ids = pred["cycle_id"]
+    check_numbers(pred, ["cycle_id"], "Test tahminleri")
+    if (ids < 0).any() or (ids % 1 != 0).any():
+        raise ValueError("cycle_id negatif olmayan tam sayı olmalı.")
+
+    if not profile_path.is_file():
+        raise FileNotFoundError(f"Eksik profil dosyası: {profile_path}")
+    lines = profile_path.read_text(encoding="utf-8").splitlines()
+    if not lines or any(not line.strip() for line in lines):
+        raise ValueError(f"{profile_path}: profil dosyası boş veya boş satır içeriyor.")
+    try:
+        values = np.loadtxt(lines, delimiter="\t", usecols=(0, 1, 3), ndmin=2, comments=None)
+    except ValueError as exc:
+        raise ValueError(f"{profile_path}: eksik veya geçersiz profil sütunu: {exc}") from exc
+    if not np.isfinite(values).all():
+        raise ValueError(f"{profile_path}: profil değerleri sonlu olmalı.")
+    if (ids >= len(values)).any():
+        raise ValueError("cycle_id profil satır aralığının dışında.")
+
+    columns = ["cooler", "valve", "accumulator"]
+    conditions = pd.DataFrame(values, columns=columns).rename_axis("cycle_id")
+    result = pred.join(conditions, on="cycle_id", how="left", validate="one_to_one")
+    if len(result) != len(pred) or result[columns].isna().any().any():
+        raise ValueError("Test tahminleri ile profil bilgileri eksiksiz eşleşmedi.")
+    return result
+
+
 def matrix_values(pred: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     counts = confusion_matrix(pred["y_true"], pred["y_pred"], labels=[0, 1, 2])
     if counts.sum() != len(pred):
