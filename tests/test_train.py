@@ -309,3 +309,175 @@ def test_select_is_repeatable_and_matches_main_contract(cv_files):
     train.select()
     assert (train.OUT / "selection.json").read_bytes() == first
     assert main.selection() == digest
+
+
+@pytest.fixture
+def complete_results(cv_files):
+    """CV ve testte farklı, elle hesaplanabilen set puanları sağlar."""
+    for path in cv_files.glob("*_cv.csv"):
+        df = pd.read_csv(path)
+        df[list(train.METRICS)] = {"A": .6, "B": .8, "C": .79}[df["set"].iloc[0]]
+        df.to_csv(path, index=False)
+    train.select()
+    for set_id in train.SETS:
+        for name in train.MODELS:
+            value = {"A": .5, "B": .72, "C": .7}[set_id]
+            row = dict(set=set_id, model=name, fold=-1,
+                       **dict.fromkeys(train.METRICS, value), fit_s=2.5)
+            if set_id == "C" and name == "rf":
+                row["recall_2"] = .69
+            pd.DataFrame([row], columns=train.RUN_COLUMNS).to_csv(
+                cv_files / f"{set_id}_{name}_test.csv", index=False)
+    return cv_files
+
+
+def test_summarize_and_deltas_schema_values_and_boundary(complete_results):
+    selected = (train.OUT / "selection.json").read_bytes()
+    train.summarize()
+    summary = pd.read_csv(train.OUT / "test_summary.csv")
+    differences = pd.read_csv(train.OUT / "set_deltas.csv", float_precision="round_trip")
+    assert summary.shape == (12, 9) and list(summary) == train.RUN_COLUMNS
+    assert not summary.duplicated(["set", "model"]).any() and summary.fold.eq(-1).all()
+    assert differences.shape == (16, 6) and list(differences) == train.DELTA_COLUMNS
+    assert not differences.duplicated(["phase", "model", "metric"]).any()
+    for row in differences.itertuples():
+        np.testing.assert_allclose(row.delta_b_a, .2 if row.phase == "cv" else .22)
+        fail = row.phase == "test" and row.model == "rf" and row.metric == "recall_2"
+        expected = -.01 if row.phase == "cv" else (-.03 if fail else -.02)
+        assert row.delta_c_b == expected
+        assert row.esik_ok == int(not fail)
+    decisions = differences.groupby("model").esik_ok.all()
+    assert not decisions["rf"] and decisions.drop("rf").all()
+    assert (train.OUT / "selection.json").read_bytes() == selected
+    before = {p: p.read_bytes() for p in train.OUT.glob("*_summary.csv")}
+    train.summarize()
+    assert all(p.read_bytes() == content for p, content in before.items())
+
+
+def test_summarize_calls_deltas_after_publishing_summary(complete_results, monkeypatch):
+    original = train.deltas
+
+    def check():
+        assert len(pd.read_csv(train.OUT / "test_summary.csv")) == 12
+        original()
+
+    spy = Mock(side_effect=check)
+    monkeypatch.setattr(train, "deltas", spy)
+    train.summarize()
+    spy.assert_called_once_with()
+
+
+@pytest.mark.parametrize("case", ["missing", "extra", "cv_fold", "model", "set", "nan",
+                                  "inf", "negative_fit", "metric", "schema"])
+def test_invalid_test_run_preserves_outputs(complete_results, case):
+    train.summarize()
+    outputs = {p: p.read_bytes() for p in train.OUT.glob("*.csv")}
+    path = complete_results / "C_mlp_test.csv"
+    df = pd.read_csv(path)
+    if case == "missing":
+        path.unlink()
+    elif case == "extra":
+        df = pd.concat([df, df])
+    elif case == "cv_fold":
+        df["fold"] = 0
+    elif case in ("set", "model"):
+        df[case] = "wrong"
+    elif case in ("nan", "inf"):
+        df["accuracy"] = float(case)
+    elif case == "negative_fit":
+        df["fit_s"] = -1
+    elif case == "metric":
+        df["f1_macro"] = 1.01
+    else:
+        df = df.drop(columns="recall_2")
+    if case != "missing":
+        df.to_csv(path, index=False)
+    with pytest.raises(ValueError, match="C_mlp_test.csv"):
+        train.summarize()
+    assert all(p.read_bytes() == content for p, content in outputs.items())
+
+
+@pytest.mark.parametrize("phase", ["cv", "test"])
+@pytest.mark.parametrize("case", ["missing", "duplicate", "nan", "metric", "negative", "schema"])
+def test_invalid_summaries_preserve_deltas(complete_results, phase, case):
+    train.summarize()
+    output = train.OUT / "set_deltas.csv"
+    before = output.read_bytes()
+    path = train.OUT / f"{phase}_summary.csv"
+    df = pd.read_csv(path)
+    if case == "missing":
+        path.unlink()
+    elif case == "duplicate":
+        df.iloc[-1] = df.iloc[0]
+    elif case == "nan":
+        df.iloc[0, 3] = float("nan")
+    elif case == "metric":
+        df["f1_macro_mean" if phase == "cv" else "f1_macro"] = 1.1
+    elif case == "negative":
+        df["fit_s_std" if phase == "cv" else "fit_s"] = -1
+    else:
+        df = df.drop(columns="model")
+    if case != "missing":
+        df.to_csv(path, index=False)
+    with pytest.raises(ValueError, match=f"{phase}_summary.csv"):
+        train.deltas()
+    assert output.read_bytes() == before
+
+
+@pytest.mark.parametrize("previous", [True, False])
+def test_summarize_rolls_back_when_deltas_fails(complete_results, monkeypatch, previous):
+    paths = [train.OUT / "test_summary.csv", train.OUT / "set_deltas.csv"]
+    if previous:
+        train.summarize()
+    before = {p: p.read_bytes() if p.exists() else None for p in paths}
+
+    def fail():
+        paths[1].write_text("interrupted output")
+        raise RuntimeError("deltas failed")
+
+    monkeypatch.setattr(train, "deltas", fail)
+    with pytest.raises(RuntimeError, match="deltas failed"):
+        train.summarize()
+    for path, contents in before.items():
+        assert (path.read_bytes() if path.exists() else None) == contents
+
+
+def test_delta_below_threshold_is_not_rounded_up(complete_results):
+    train.summarize()
+    path = train.OUT / "test_summary.csv"
+    df = pd.read_csv(path)
+    mask = df["set"].eq("C") & df.model.eq("knn")
+    df.loc[mask, "f1_macro"] = .69999999999999
+    df.to_csv(path, index=False)
+    train.deltas()
+    result = pd.read_csv(train.OUT / "set_deltas.csv")
+    row = result[(result.phase == "test") & (result.model == "knn") & (result.metric == "f1_macro")]
+    assert row.esik_ok.item() == 0 and row.delta_c_b.item() < -.02
+
+
+def test_full_72_fit_flow_with_synthetic_data(tables, monkeypatch):
+    from sklearn.dummy import DummyClassifier
+
+    estimators = []
+
+    def build(_):
+        estimator = DummyClassifier(strategy="most_frequent")
+        estimators.append(estimator)
+        return estimator
+
+    monkeypatch.setattr(train, "classical", SimpleNamespace(build=build))
+    for key in train.SETS:
+        for name in train.MODELS:
+            train.run(*tables, name, key, "cv")
+    train.select()
+    selection = (train.OUT / "selection.json").read_bytes()
+    for key in train.SETS:
+        for name in train.MODELS:
+            train.run(*tables, name, key, "test")
+    train.summarize()
+    fitted = [estimator for estimator in estimators if hasattr(estimator, "classes_")]
+    assert len(fitted) == len({id(estimator) for estimator in fitted}) == 72
+    assert len(pd.read_csv(train.OUT / "cv_summary.csv")) == 12
+    assert len(pd.read_csv(train.OUT / "test_summary.csv")) == 12
+    assert len(pd.read_csv(train.OUT / "set_deltas.csv")) == 16
+    assert (train.OUT / "selection.json").read_bytes() == selection

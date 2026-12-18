@@ -1,6 +1,7 @@
 """PRD §5 sözleşmesiyle sızıntısız CV ve bağımsız test eğitim döngüsü."""
 
 import json
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -17,6 +18,101 @@ RUN_COLUMNS = ["set", "model", "fold", *METRICS, "fit_s"]
 PRED_COLUMNS = ["cycle_id", "set", "model", "fold", "y_true", "y_pred"]
 MODELS = ("rf", "knn", "svm", "mlp")
 SETS = {"A": (17, 68), "B": (17, 93), "C": (4, 29)}
+SUMMARY_COLUMNS = ["set", "model", *[
+    f"{metric}_{suffix}" for metric in (*METRICS, "fit_s") for suffix in ("mean", "std")]]
+DELTA_COLUMNS = ["phase", "model", "metric", "delta_b_a", "delta_c_b", "esik_ok"]
+
+
+def _read_csv(path: Path) -> pd.DataFrame:
+    try:
+        return pd.read_csv(path, float_precision="round_trip")
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path}: sonuç dosyası eksik veya bozuk.") from exc
+
+
+def _read_run(set_id: str, name: str, phase: str) -> pd.DataFrame:
+    path = OUT / "runs" / f"{set_id}_{name}_{phase}.csv"
+    table = _read_csv(path)
+    expected = set(range(5)) if phase == "cv" else {-1}
+    if (list(table) != RUN_COLUMNS or len(table) != len(expected)
+            or not table["set"].eq(set_id).all() or not table.model.eq(name).all()):
+        raise ValueError(f"{path}: şema, set/model veya satır sayısı hatalı.")
+    numeric = table[["fold", *METRICS, "fit_s"]]
+    if (any(t.kind not in "iuf" for t in numeric.dtypes)
+            or not np.isfinite(numeric.to_numpy(dtype=float)).all()
+            or set(table.fold) != expected
+            or not table[list(METRICS)].ge(0).all().all()
+            or not table[list(METRICS)].le(1).all().all()
+            or (table.fit_s < 0).any()):
+        raise ValueError(f"{path}: {phase} katları veya metrik/süre geçersiz.")
+    return table.sort_values("fold")
+
+
+def _read_summary(phase: str) -> pd.DataFrame:
+    path = OUT / f"{phase}_summary.csv"
+    table = _read_csv(path)
+    columns = SUMMARY_COLUMNS if phase == "cv" else RUN_COLUMNS
+    if list(table) != columns or len(table) != len(SETS) * len(MODELS):
+        raise ValueError(f"{path}: özet şeması veya deney sayısı hatalı.")
+    expected = {(s, m) for s in SETS for m in MODELS}
+    if set(zip(table["set"], table.model)) != expected:
+        raise ValueError(f"{path}: eksik, tekrarlı veya geçersiz set/model.")
+    numeric = table.iloc[:, 2:]
+    if (any(t.kind not in "iuf" for t in numeric.dtypes)
+            or not np.isfinite(numeric.to_numpy(dtype=float)).all()):
+        raise ValueError(f"{path}: sayısal ve sonlu özet değerleri gerekli.")
+    if phase == "cv":
+        metric_columns = [f"{m}_mean" for m in METRICS]
+        nonnegative = [f"{m}_std" for m in (*METRICS, "fit_s")] + ["fit_s_mean"]
+    else:
+        metric_columns, nonnegative = list(METRICS), ["fit_s"]
+        if not table.fold.eq(-1).all():
+            raise ValueError(f"{path}: test fold=-1 olmalı.")
+    if (not table[metric_columns].ge(0).all().all()
+            or not table[metric_columns].le(1).all().all()
+            or not table[nonnegative].ge(0).all().all()):
+        raise ValueError(f"{path}: metrik veya süre sınırları geçersiz.")
+    return table.set_index(["set", "model"])
+
+
+def deltas() -> None:
+    """CV ortalamaları ve dış testten B−A/C−B farklarını 16 satırda yazar."""
+    rows = []
+    for phase in ("cv", "test"):
+        table = _read_summary(phase)
+        for name in MODELS:
+            for metric in ("f1_macro", "recall_2"):
+                column = f"{metric}_mean" if phase == "cv" else metric
+                # Ondalık sınırda 0.70−0.72'nin ikili float hatası bayrağı bozmasın.
+                a, b, c = [Decimal(str(table.loc[(s, name), column])) for s in SETS]
+                rows.append(dict(phase=phase, model=name, metric=metric,
+                                 delta_b_a=float(b - a), delta_c_b=float(c - b),
+                                 esik_ok=int(c - b >= Decimal("-0.02"))))
+    with TemporaryDirectory(dir=OUT) as folder:
+        path = Path(folder) / "set_deltas.csv"
+        pd.DataFrame(rows, columns=DELTA_COLUMNS).to_csv(path, index=False, encoding="utf-8")
+        path.replace(OUT / path.name)
+
+
+def summarize() -> None:
+    """12 dış test sonucunu toplar, ardından deltas() çağrısını yürütür."""
+    summary = pd.concat([_read_run(s, m, "test") for s in SETS for m in MODELS], ignore_index=True)
+    _read_summary("cv")  # Geçersiz CV özetiyle test özetini yayımlama.
+    targets = [OUT / "test_summary.csv", OUT / "set_deltas.csv"]
+    previous = {p: p.read_bytes() if p.exists() else None for p in targets}
+    with TemporaryDirectory(dir=OUT) as folder:
+        path = Path(folder) / "test_summary.csv"
+        summary.to_csv(path, index=False, encoding="utf-8")
+        try:
+            path.replace(targets[0])
+            deltas()
+        except Exception:
+            for target, content in previous.items():
+                if content is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    target.write_bytes(content)
+            raise
 
 
 def _params(value):
@@ -42,24 +138,7 @@ def select() -> None:
     summaries = []
     for set_id in SETS:
         for name in MODELS:
-            path = OUT / "runs" / f"{set_id}_{name}_cv.csv"
-            try:
-                table = pd.read_csv(path, float_precision="round_trip")
-            except (OSError, ValueError) as exc:
-                raise ValueError(f"{path}: CV dosyası eksik veya bozuk.") from exc
-            if (list(table) != RUN_COLUMNS or len(table) != 5
-                    or not table["set"].eq(set_id).all()
-                    or not table.model.eq(name).all()):
-                raise ValueError(f"{path}: CV şeması, set/model veya satır sayısı hatalı.")
-            numeric = table[["fold", *METRICS, "fit_s"]]
-            if (any(t.kind not in "iuf" for t in numeric.dtypes)
-                    or not np.isfinite(numeric.to_numpy(dtype=float)).all()
-                    or set(table.fold) != set(range(5))
-                    or not table[list(METRICS)].ge(0).all().all()
-                    or not table[list(METRICS)].le(1).all().all()
-                    or (table.fit_s < 0).any()):
-                raise ValueError(f"{path}: beş tekil CV katı ve geçerli metrik/süre gerekli.")
-            table = table.sort_values("fold")
+            table = _read_run(set_id, name, "cv")
             row = {"set": set_id, "model": name}
             for metric in (*METRICS, "fit_s"):
                 row[f"{metric}_mean"] = float(table[metric].mean())

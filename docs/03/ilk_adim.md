@@ -1,7 +1,7 @@
-# Işıl - ilk bağımsız adım
+# Işıl - modeller, eğitim ve değerlendirme akışı
 
 Dal: `feature/03-models`; başlangıç ve PR hedefi: `develop`.
-Kapsam: kişisel PRD §1, adım 1-4. Yalnız `src/classical.py`,
+Kapsam: kişisel PRD §1 adım 1-4 ve §2 adım 5. Yalnız `src/classical.py`,
 `src/train.py`, `tests/test_train.py` ve bu kişisel belge eklenmiştir.
 
 ## Model oluşturma (Mert ve Nisanur için)
@@ -115,10 +115,46 @@ Bu aşamanın testleri bilinen puanlara sahip 12 yapay CSV üretir;
 özet, örnek standart sapma, bütün eşitlik kuralları, küçük puan farkı,
 eksik/bozuk dosya ve mevcut ana komutun seçim kaydı sözleşmesi doğrulanır.
 
-## Sonraki adım ve sınırlar
+## Test özeti ve set farkları
 
-`summarize()`, `deltas()` ve isteğe bağlı permütasyon analizi henüz yoktur.
-Gerçek sinyal/fiziksel özellik tablolarıyla sonuç üretilmedi. Seçim kodunun
-geliştirilmesi bağımsız tamamlandı; gerçek seçim için 12 gerçek CV sonucu
-gerekir. Sonraki adım aynı dalda kişisel PRD §2 adım 5 kapsamındaki test
-özeti ve set farklarının hesaplanmasıdır.
+```python
+from src.train import summarize, deltas
+
+summarize()  # Ana komut test sonunda çağırır; kendi içinde deltas() çağırır.
+# Mevcut iki özetten karşılaştırmayı yeniden üretmek için:
+deltas()
+```
+
+`summarize()` 12 adet `artifacts/runs/{set}_{model}_test.csv` okur.
+Her dosya doğru set/model, ortak runs başlığı, tek satır ve fold=-1
+içermelidir. CV ile aynı sayısal metrik/süre denetimleri uygulanır.
+`artifacts/test_summary.csv` ortak runs şemasında 12 satır ve 9 sütundur.
+Test özeti yazıldıktan sonra `deltas()` çağrılır. Hatalı girdi veya fark
+hesabı hatasında önceki test özeti ve fark tablosu korunur.
+
+`deltas()` tam ve tekil 12 set/model içeren CV ve test özetlerini okur.
+CV için `_mean` değerleri, test için bağımsız test puanları kullanılır.
+`artifacts/set_deltas.csv` başlığı:
+`phase,model,metric,delta_b_a,delta_c_b,esik_ok`.
+İki aşama × dört model × f1_macro/recall_2 = 16 satır üretilir.
+Farklar aynı modelde B−A ve C−B'dir. `esik_ok`, C−B ≥ −0,02 ise 1,
+aksi halde 0 olur. Ondalık değerlerin farkı Decimal ile hesaplanır;
+−0,02 sınırında ikili kayan nokta hatasıyla yanlış bayrak üretilmez.
+Puan veya farklar yuvarlanmaz. Bir modelin 'yakın' kabul edilmesi için
+CV ve testteki iki metriğe ait dört bayrağın da 1 olması gerekir.
+Bu pratik eşik, istatistiksel eşdeğerlik kanıtı değildir.
+
+Testler sınır değerini, sınırın hemen altını, CV/test ayrımını,
+12×9 ve 16×6 çıktı boyutlarını, eksik/bozuk sonuçların reddini ve kesinti
+sonrası dosyaların korunmasını doğrular. Ek bütünleşme testi yapay veride
+DummyClassifier kullanarak 60 CV + 12 son eğitim, seçim, özet ve fark
+üretimini birlikte yürütür; gerçek performans iddiasında bulunmaz.
+
+## Kalan işler ve sınırlar
+
+Zorunlu model/eğitim/seçim/özet/fark kod akışı tamamlandı. Gerçek
+sinyal/fiziksel özellik tablolarıyla 12 gerçek CV ve 12 bağımsız test
+sonucu henüz üretilmedi. Sonraki çalışma gerçek veri entegrasyonunu
+doğrulamak, kendi rapor/sonuç bölümünü ve slaytlarını hazırlamaktır.
+İsteğe bağlı permütasyon analizi uygulanmadı. Ham veri, sonuç tabloları
+ve enerji dosyaları bu PR'a eklenmez; diğer kişilerin koduna dokunulmaz.
