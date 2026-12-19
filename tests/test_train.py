@@ -481,3 +481,55 @@ def test_full_72_fit_flow_with_synthetic_data(tables, monkeypatch):
     assert len(pd.read_csv(train.OUT / "test_summary.csv")) == 12
     assert len(pd.read_csv(train.OUT / "set_deltas.csv")) == 16
     assert (train.OUT / "selection.json").read_bytes() == selection
+
+
+def test_real_feature_physics_and_four_model_integration(tables, monkeypatch, tmp_path):
+    """Gerçek ekip modüllerini yapay ham sinyallerle uçtan uca birleştirir."""
+    from src import features, main, physics
+
+    _, splits = tables
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    monkeypatch.setattr(features, "N_CYCLES", len(splits))
+    # Yalnız satır sayısı küçültülür; bütün kanallar ve 60 saniyelik ölçümler gerçek şemadadır.
+    labels = splits.y.to_numpy()[:, None]
+    for index, channel in enumerate(features.CHANNELS):
+        rate = features.SAMPLE_RATES[channel]
+        t = np.arange(rate * 60) / rate
+        values = 20 + index + labels * 10 + np.sin(2 * np.pi * .2 * t)[None, :]
+        np.savetxt(raw / f"{channel}.txt", values, delimiter="\t", fmt="%.6f")
+
+    combined = {}
+    for key, (_, count) in train.SETS.items():
+        signal = features.signal(raw, key)
+        physical = physics.physical(raw, key)
+        main.signal_schema(list(signal)[1:], key)
+        # Ayrı sıralanan girdiler cycle_id üzerinden eşleşmelidir.
+        table = features.combine(signal.iloc[::-1], physical, key)
+        assert table.shape == (36, count + 1)
+        np.testing.assert_array_equal(table.cycle_id, splits.cycle_id)
+        if key != "A":
+            assert list(table)[-4:] == main.PHYSICAL
+        combined[key] = table
+    pd.testing.assert_frame_equal(combined["C"], combined["B"][combined["C"].columns])
+
+    for key, table in combined.items():
+        for name in train.MODELS:
+            train.run(table, splits, name, key, "cv")
+    train.select()
+    selection = (train.OUT / "selection.json").read_bytes()
+    for key, table in combined.items():
+        for name in train.MODELS:
+            train.run(table, splits, name, key, "test")
+    train.summarize()
+    assert pd.read_csv(train.OUT / "cv_summary.csv").shape == (12, 14)
+    assert pd.read_csv(train.OUT / "test_summary.csv").shape == (12, 9)
+    assert pd.read_csv(train.OUT / "set_deltas.csv").shape == (16, 6)
+    assert (train.OUT / "selection.json").read_bytes() == selection
+    for key in train.SETS:
+        for name in train.MODELS:
+            for phase, count in (("cv", 30), ("test", 6)):
+                df = pd.read_csv(train.OUT / "predictions" / f"{key}_{name}_{phase}.csv")
+                assert len(df) == count and df.cycle_id.is_unique
+                expected = splits.loc[splits.fold.ge(0) if phase == "cv" else splits.fold.eq(-1)]
+                assert set(df.cycle_id) == set(expected.cycle_id)
