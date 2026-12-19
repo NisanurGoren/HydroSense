@@ -152,6 +152,35 @@ DummyClassifier kullanarak 60 CV + 12 son eğitim, seçim, özet ve fark
 
 ## Kalan işler ve sınırlar
 
+### Güncel develop entegrasyonu (19 Aralık 2026)
+
+`130bab8e04c51da949da5f4cb05b30232995466a` sürümündeki gerçek
+`features.signal`, `physics.physical`, `features.combine` ve dört model
+birlikte sınandı. `tests/test_train.py` içindeki
+`test_real_feature_physics_and_four_model_integration` testi 17 kanalın
+60 saniyelik şemasını koruyan 36 yapay döngü üretir. Yalnız testteki
+N_CYCLES değeri küçültülür; ekip modüllerinin dosyaları değiştirilmez.
+
+Gerçek RF, KNN, SVM ve MLP ile 60 CV + 12 son eğitim yapılır. A/B/C
+boyutları 36×69, 36×94 ve 36×30; C'nin ortak değerleri B ile aynı,
+fiziksel sütun isimleri çift alt çizgilidir. 12×14 CV özeti, 12×9 test
+özeti ve 16×6 fark tablosu doğrulanır. Her model/set için 30 geliştirme
+ve yalnız 6 dış test kimliği beklenir; test sonrası seçim değişmez.
+
+Komut: `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m pytest -q`
+(PowerShell'de bu iki ortam değişkeni `$env:` ile atanabilir; normal
+`python -m pytest -q` çağrısı da desteklenir). Doğrulama sürümleri yukarıda
+belirtilenlerle aynı; CodeCarbon 3.3.3 kullanıldı. Bu test enerji
+benchmark'ı veya gerçek UCI performans ölçümü değildir.
+
+GitHub, erişilebilir Library ve Drive aramalarında gerçek HydroSense
+deney paketi bulunamadı. Gerçek veri sonuçlarının incelemesi için
+Beyza'nın aynı sürümde ürettiği ortak paket gerekir: splits.csv,
+cv_summary.csv, selection.json, cv_contract.json, test_summary.csv,
+set_deltas.csv ve runs/predictions klasörleri. Enerji yorumu için ayrıca
+energy.csv ve ölçüm ortamı bilgisi gerekir. Ortak gerçek bağımsız test
+bu entegrasyon testi nedeniyle yeniden başlatılmaz.
+
 Zorunlu model/eğitim/seçim/özet/fark kod akışı tamamlandı. Gerçek
 sinyal/fiziksel özellik tablolarıyla 12 gerçek CV ve 12 bağımsız test
 sonucu henüz üretilmedi. Sonraki çalışma gerçek veri entegrasyonunu
