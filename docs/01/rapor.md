@@ -14,13 +14,13 @@ Hidrolik pompadaki iç kaçağın şiddetini belirlemek için her yük döngüs�
 
 ## 2. Projenin amacı
 
-HydroSense, pompa iç kaçağını üç düzeyde sınıflandırmayı ve daha az ölçüm kanalıyla çalışmanın sınıflandırma performansına ve hesaplama enerjisine etkisini incelemeyi amaçlar. Bu bölüm, karşılaştırılacak yöntemlerin aynı döngülerle değerlendirilmesini sağlayan veri hazırlama ve doğrulama sürecini kapsar. Sayısal bulgular veri kalitesi ve bölme kayıtlarıyla sınırlıdır.
+HydroSense, pompa iç kaçağını üç düzeyde sınıflandırmayı ve kanal sayısının azaltılmasının performans ile hesaplama enerjisine etkisini incelemeyi amaçlar. Bu bölüm veri hazırlama, grup bazlı doğrulama ve ekip modüllerinin entegrasyonunu ele alır. Sonuçlar, kayıtlı tahminler ve enerji ölçümleri üzerinden değerlendirilmiştir [4, 5].
 
 ## 3. Araştırma sorusu
 
 Basınç, debi ve güçten türetilen özellikler temel istatistiksel özelliklere ne ölçüde katkı sağlamaktadır? Yalnızca dört sensör kullanıldığında şiddetli kaçak tespit oranı, Macro F1 ve hesaplama enerjisi nasıl değişmektedir?
 
-| Set | Kanallar ve planlanan içerik | Özellik |
+| Set | Kanallar ve özellikler | Özellik |
 |:---:|:---|---:|
 | A | 17 kanalda ortalama, standart sapma, minimum ve maksimum | 68 |
 | B | A'ya ek olarak 100 Hz kanallarda RMS, baskın frekans ve entropi ile dört fiziksel özellik | 93 |
@@ -30,13 +30,13 @@ Fiziksel özellikler motorun döngü enerjisi, akış hacmi, basınç değişimi
 
 B ile A arasındaki fark, ek sinyal özellikleriyle fiziksel özelliklerin **birlikte** katkısını gösterir. Fiziksel özelliklerin tek başına etkisini ayırmak için ek bir kontrollü karşılaştırma gerekir. C ile B karşılaştırması ise aynı özellik tanımları altında kanal azaltımını inceler.
 
-Macro F1, sınıf başına F1 değerlerinin eşit ağırlıklı ortalamasıdır. Şiddetli kaçak duyarlılığı (Recall 2), gerçekte sınıf 2 olan döngüler içinde doğru tespit edilenlerin oranıdır. PRD v1.2'ye göre her iki ölçüt için hem çapraz doğrulamada (CV) hem bağımsız testte şu koşul aranacaktır.
+Macro F1, sınıf başına F1 değerlerinin eşit ağırlıklı ortalamasıdır. Şiddetli kaçak duyarlılığı (Recall 2), gerçek sınıfı 2 olan döngüler içinde doğru tespit edilenlerin oranıdır. PRD v1.2 uyarınca her iki ölçüt için hem çapraz doğrulamada (CV) hem bağımsız testte aşağıdaki koşul sınanmıştır.
 
 $$
 \Delta_{m,d}=m_d(C)-m_d(B)\geq -0{,}02
 $$
 
-Burada $m$ ölçütü, $d$ ise değerlendirme aşamasını gösterir. Dört koşulun her biri ayrı ayrı sağlanmalıdır. En fazla iki yüzde puanlık düşüşe izin veren bu karar kuralı, örnekleme belirsizliğini ölçmez ve istatistiksel eşdeğerlik kanıtı sunmaz. Bu bölümde eşiğin sağlanıp sağlanmadığı değerlendirilmemiştir.
+Burada $m$ ölçütü, $d$ değerlendirme aşamasını gösterir. Her model için dört koşul ayrı ayrı değerlendirilmiştir. En fazla iki yüzde puanlık düşüşe izin veren bu kural, örnekleme belirsizliğini ölçmez ve istatistiksel eşdeğerlik kanıtı sunmaz.
 
 ## 4. Veri setinin tanıtılması
 
@@ -78,7 +78,7 @@ Her döngü için profil dosyası sırasıyla soğutucu durumu, valf durumu, pom
 
 ![Şekil 1. Pompa iç kaçağı sınıflarının döngü sayıları ve toplam içindeki payları.](sinif_dagilimi.png){width=95%}
 
-Kaçak olmayan döngülerin sayısı her bir kaçak sınıfının yaklaşık 2,48 katıdır. İki kaçak düzeyi eşit sıklıkta görülmüştür. Çoğunluk sınıfı genel doğruluk üzerinde daha fazla ağırlığa sahip olduğundan, sınıfları eşit ağırlıklandıran Macro F1 ile şiddetli kaçak duyarlılığının birlikte incelenmesi planlanmıştır.
+Kaçak olmayan döngülerin sayısı her bir kaçak sınıfının yaklaşık 2,48 katıdır. Çoğunluk sınıfının genel doğruluk üzerindeki ağırlığı nedeniyle, sınıflara eşit ağırlık veren Macro F1 ile şiddetli kaçak duyarlılığı birlikte incelenmiştir.
 
 ## 8. Veri ön işleme
 
@@ -166,19 +166,21 @@ Dış bölmede 27 gruptan oluşan 443 döngü bağımsız test için ayrılmış
 
 ![Şekil 5. Geliştirme ve bağımsız test kümelerinin tüm döngüler içindeki payı.](veri_bolmeleri.png){width=95%}
 
-Gerçek test payı %20,09, geliştirme payı %79,91'dir. Test kümesinde 100 şiddetli kaçak döngüsü bulunur. Bu küme ayrılmıştır, ancak model değerlendirmesi henüz yapılmamıştır. Model ve hiperparametre seçimi yalnızca geliştirme verisiyle yapılacaktır.
+Test payı %20,09, geliştirme payı %79,91'dir. CV sırasında 1.762 geliştirme döngüsü kullanılmıştır. Her yapılandırma için 443 bağımsız test döngüsü bir kez değerlendirilmiştir. Test sonuçları model seçiminde kullanılmamıştır.
 
 ## 15. Grup bazlı veri sızıntısının önlenmesi
 
 Her iç turda eğitim, doğrulama ve bağımsız test grup kümelerinin ikili kesişimlerinin boş olduğu doğrulanmıştır. Her grup tek bir kat kimliğine sahiptir. Test kimliği $-1$ olan satırlar iç eğitim ve doğrulama indekslerine girmemiştir. Üç sınıf her bölümde temsil edilmektedir.
 
-Ana program, hedef ve bölme sütunlarının özellik tablolarına eklenmesini engeller. Özellikler döngü kimliğiyle bire bir eşleştirilir. Veri üzerinden öğrenilecek dönüşümlerin yalnızca ilgili eğitim bölümünde uyarlanması, sonraki modelleme aşamasında ayrıca denetlenmelidir.
+Ana program hedef ve bölme sütunlarını özellik tablosundan dışlar. A, B ve C tablolarının her biri 2.205 benzersiz döngü kimliğiyle bire bir eşleştirilmiştir. A'nın 68 ve C'nin 29 özelliği, B'deki karşılıklarıyla tüm döngülerde aynı değerleri vermiştir. Kayıtlı 21.144 CV tahmininde bağımsız test döngüsü bulunmamıştır. Her test tahmin dosyasındaki kimlikler, gerçek etiketler ve katlar bölme kayıtlarıyla eşleşmiştir.
 
 ## 16. Tekrarlanabilirlik
 
 Veri hazırlama kayıtları sınıf sayıları, kanal istatistikleri, grup sınırları, döngü bazlı katlar ve kat özetlerini içerir. Bölme üst verisinde profil dosyasının SHA-256 özeti, scikit-learn sürümü, tohum ve dış kat kaydedilmiştir [4]. Grafik betiği sınıf, grup ve kat özetlerini döngü kayıtlarıyla karşılaştırarak şekilleri üretir.
 
-Ana program, CV tamamlandığında her özellik seti için döngü ve sütun sırası standartlaştırılmış sayısal içeriğin SHA-256 özetini kaydedecek şekilde hazırlanmıştır. Bağımsız değerlendirmeden önce bölmeler, seçim kaydı, sütun sırası ve özellik değerleri karşılaştırılacaktır. Bu mekanizma bir deney tasarımı kontrolüdür. Gerçek CV sonucu henüz yoktur.
+CV sözleşmesindeki bölme ve seçim özetleri, üç özellik tablosunun sütunları ve sayısal SHA-256 özetleri ile 25 CV sonuç dosyasının özetleri doğrulanmıştır. 60 CV katı ve 12 test değerlendirmesinde tahminlerden yeniden hesaplanan doğruluk, makro kesinlik, makro duyarlılık, Macro F1 ve Recall 2 değerleri kayıtlarla eşleşmiştir. Sonuç arşivindeki 64 dosyanın tamamı yerel çıktılarla aynı SHA-256 özetine sahiptir [5].
+
+Deney öncesi ortam kayıtları `develop` dalında `3571d55` sürümünü göstermektedir. CV sözleşmesi doğrudan commit kimliği içermediği için sonuçların üretildiği sürüm kesin olarak doğrulanamamaktadır.
 
 ## 17. Deney ortamı ve yazılım sürümleri
 
@@ -191,18 +193,100 @@ Windows ortamında proje içindeki Python 3.12.16 sanal ortamı kullanılmışt�
 | Matplotlib | 3.11.2 | pytest | 9.2.0 |
 | CodeCarbon | 3.3.3 | | |
 
-CodeCarbon'ın bağımlılıklar arasında bulunması enerji veya karbon emisyonu ölçümünün gerçekleştirildiği anlamına gelmez.
+Deney öncesi ortam kaydında Intel Core i5-12500H işlemci (12 fiziksel çekirdek, 16 mantıksal işlemci) ve yaklaşık 16 GB bellek bildirilmiştir. Enerji ölçümlerinde CodeCarbon kullanılmıştır. Ölçüm koşulları ve süre sınırlılıkları aşağıda açıklanmıştır.
+
+### 17.1. CV sonuçları ve birincil aday
+
+**Tablo 5.** Beş doğrulama katının ortalaması ± örnek standart sapması (ddof = 1). Seçim yuvarlanmamış değerler üzerinden yapılmıştır.
+
+| Set | Model | Macro F1 | Recall 2 |
+|:---:|:---|---:|---:|
+| A | RF | 0,9860 ± 0,0093 | 0,9793 ± 0,0273 |
+| A | KNN | 0,8638 ± 0,0274 | 0,8158 ± 0,0706 |
+| A | SVM | 0,9481 ± 0,0164 | 0,9161 ± 0,0525 |
+| A | MLP | 0,9820 ± 0,0085 | 0,9672 ± 0,0224 |
+| B | RF | 0,9912 ± 0,0096 | 0,9947 ± 0,0118 |
+| B | KNN | 0,8324 ± 0,0463 | 0,7550 ± 0,1098 |
+| B | SVM | 0,9481 ± 0,0164 | 0,9212 ± 0,0506 |
+| B | MLP | 0,9881 ± 0,0077 | 0,9874 ± 0,0088 |
+| C | RF | 0,9940 ± 0,0057 | 0,9975 ± 0,0056 |
+| C | KNN | 0,8850 ± 0,0627 | 0,8671 ± 0,0349 |
+| C | SVM | 0,9761 ± 0,0223 | 0,9850 ± 0,0271 |
+| C | MLP | 0,9912 ± 0,0087 | 0,9924 ± 0,0113 |
+
+Öncelik en yüksek ortalama Macro F1 değerine verilmiştir. Eşitlik halinde sırasıyla yüksek Recall 2, az kanal sayısı, ardından alfabetik set ve model adı esas alınmıştır. C setindeki rastgele orman (RF) ilk ölçütte en yüksek değeri almıştır. Seçim kaydındaki birincil aday C-RF ile bağımsız sıralama uyuşmaktadır.
+
+### 17.2. Bağımsız test ve hata analizi
+
+**Tablo 6.** Her yapılandırma için aynı 443 döngüde hesaplanan test sonuçları.
+
+| Set | Model | Doğruluk | Macro F1 | Recall 2 |
+|:---:|:---|---:|---:|---:|
+| A | RF | 0,9955 | 0,9933 | 0,9900 |
+| A | KNN | 0,8826 | 0,8404 | 0,7800 |
+| A | SVM | 0,9549 | 0,9364 | 0,8800 |
+| A | MLP | 0,9526 | 0,9499 | 0,9900 |
+| B | RF | 0,9977 | 0,9976 | 0,9900 |
+| B | KNN | 0,8804 | 0,8362 | 0,8200 |
+| B | SVM | 0,9639 | 0,9520 | 0,9500 |
+| B | MLP | 0,9526 | 0,9511 | 0,9900 |
+| C | RF | 0,9932 | 0,9910 | 0,9800 |
+| C | KNN | 0,8804 | 0,8447 | 0,8300 |
+| C | SVM | 0,9571 | 0,9536 | 0,9900 |
+| C | MLP | 0,9707 | 0,9694 | 1,0000 |
+
+B-RF bağımsız testte en yüksek Macro F1 değerini elde etmiştir. Test öncesinde seçilen C-RF birincil aday olarak korunmuştur.
+
+**Tablo 7.** C-RF karışıklık matrisi. Satırlar gerçek sınıfları, sütunlar tahminleri göstermektedir.
+
+| Gerçek sınıf | Kaçak yok | Zayıf | Şiddetli | Toplam |
+|:---|---:|---:|---:|---:|
+| Kaçak yok | 243 | 0 | 0 | 243 |
+| Zayıf kaçak | 0 | 99 | 1 | 100 |
+| Şiddetli kaçak | 1 | 1 | 98 | 100 |
+
+C-RF, 443 döngünün 440'ını doğru sınıflandırmıştır. Şiddetli kaçakların biri zayıf kaçak, biri kaçak yok olarak tahmin edilmiştir. İkinci hata, şiddetli bir arızanın tamamen gözden kaçması açısından önemlidir.
+
+### 17.3. Araştırma sorusunun değerlendirilmesi
+
+B−A farkı bağımsız test Macro F1 değerinde RF için +0,004307, KNN için −0,004277 olmuştur. Ek özelliklerin katkısı modele göre değişmiştir. Fiziksel özelliklerin tek başına katkısı bu tasarımla ayrıştırılamaz.
+
+B'den C'ye geçişte kanal sayısı 17'den 4'e düşmüştür (%76,47 azalma). RF için C−B farkı CV'de Macro F1 için +0,002835 ve Recall 2 için +0,002763'tür. Bağımsız testte aynı farklar sırasıyla −0,006683 ve −0,010000 olmuştur. Dört modelin her biri iki aşamada da iki ölçüt için −0,02 eşiğini sağlamıştır. Bu nedenle PRD'nin pratik karar kuralına göre C ve B performansları yakındır [5].
+
+### 17.4. Hesaplama enerjisi ve ölçüm süresi
+
+Üç özellik çıkarma işi ve 12 model eğitimi için üçer ölçüm kaydedilmiştir. Her işin üç ölçümünde tekrar sayısı sabit tutulmuştur. Toplam kWh tekrar sayısına bölünmüş, ardından üç ölçümün medyanı ve aralığı hesaplanmıştır. Tabloda okunabilirlik için kWh değerleri bir milyonla çarpılarak mWh birimine çevrilmiştir.
+
+**Tablo 8.** Tam ve azaltılmış setlerde çalıştırma başına hesaplama enerjisi (mWh).
+
+| İş | Set | Medyan | En küçük–en büyük |
+|:---|:---:|---:|---:|
+| Özellik çıkarma | B | 135,861 | 124,323–142,910 |
+| Özellik çıkarma | C | 65,431 | 65,258–68,040 |
+| RF eğitimi | B | 4,117 | 4,114–4,142 |
+| RF eğitimi | C | 2,801 | 2,746–2,812 |
+
+B'ye göre C'nin medyan özellik çıkarma enerjisi %51,84, medyan RF eğitim enerjisi %31,97 daha düşüktür. Bu karşılaştırma iki işi ayrı değerlendirir. Emisyon sütunu, proje kodundaki ETKB 2023 katsayısıyla (469 g CO₂e/kWh) hesaplanan tahmini değerleri içerir [5].
+
+45 kaydın tümü geçerli sayısal değerler içermektedir. Bununla birlikte, KNN eğitimine ait dokuz ölçümün tamamı 15 saniyelik sürenin altında kalmıştır. A setinde 4.937 tekrar 10,56–10,81 saniye, B'de 3.704 tekrar 14,32–14,47 saniye, C'de 7.512 tekrar 10,03–10,24 saniye sürmüştür. Tek ısınma turuyla belirlenen tekrar sayısı hedef süreyi garanti etmemiştir. Bu kayıtlar korunmuş ve süre sapması KNN enerji karşılaştırmasının sınırlılığı olarak değerlendirilmiştir.
 
 ## 18. Yöntemin sınırlılıkları
 
 - Aynı deney koşulu daha sonra başka bir grupta yeniden görülebilir. Grup ayrıklığı, tüm koşulların veya zaman bağımlılıklarının ayrıldığı anlamına gelmez.
 - Veri tek deney düzeneğinden elde edilmiştir. Farklı pompalar ve işletme koşullarına genelleme bu bölmeyle doğrulanamaz.
 - IQR analizi çalışma evrelerini ayrı ayrı modellemez. Sınır dışındaki ölçümlerin fiziksel nedeni bu analizden çıkarılamaz.
-- Kanal sayısındaki azalma tek başına hesaplama enerjisindeki değişimi göstermez. Enerji ve emisyon için ayrıca ölçüm gerekir.
+- Özellik çıkarma ölçümü dosya okumayı da kapsar. C setinde daha az dosya okunması farkın bir kısmını açıklayabilir. Tahmin enerjisi ölçülmemiştir. Üçer ölçümden elde edilen sonuçlar kullanılan donanım ve çalışma koşullarıyla sınırlıdır.
+- Sabit 60 saniyelik döngülerde hacim ile ortalama debi sayısal olarak eşittir. Motor enerjisi de ortalama gücün sabit katıdır. Bu bağımlılıklar özellikle KNN'de aynı bilginin birden fazla kez ağırlıklandırılmasına yol açabilir.
 
 ## 19. Ekip görev dağılımı
 
-Beyza Ayan (01) veri kalitesi, veri sözlüğü, doğrulama bölmeleri, ana program entegrasyonu, ilgili otomatik testler ve bu bölümün şekillerinden sorumludur. Eğitim, model seçimi ve sonuçların özetlenmesi Işıl'ın görev alanındadır. Özellik çıkarımı, model uygulamaları, enerji ölçümü ve performans görselleştirmeleri ilgili ekip üyelerinin bölümlerinde ele alınacaktır.
+| Sorumlu | PRD v1.2 görev alanı |
+|:---|:---|
+| Beyza Ayan (01) | Veri sözlüğü, veri kalitesi, bölmeler, ana program, entegrasyon testleri, çıktı denetimi, kod paketi, ortak rapor ve 1. ve 10. slaytlar |
+| Elif (02) | Sinyal özellikleri, birleştirme ve fiziksel yorum |
+| Işıl (03) | Modeller, eğitim, seçim ve karşılaştırma tabloları |
+| Nisanur (04) | Metrikler, hata analizi, görselleştirme ve ortak sunum |
+| Mert (05) | Fiziksel özellikler, enerji ve karbon hesapları |
 
 ## 20. Kaynakça
 
@@ -212,4 +296,6 @@ Beyza Ayan (01) veri kalitesi, veri sözlüğü, doğrulama bölmeleri, ana prog
 
 [3] scikit-learn geliştiricileri. [StratifiedGroupKFold API belgesi](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.StratifiedGroupKFold.html).
 
-[4] HydroSense proje kayıtları. PRD v1.2 veri hazırlama ve değerlendirme gereksinimleri, docs/01/veri_sozlugu.md, src/data.py, src/main.py ve requirements.txt. Yerel analiz kaynakları artifacts/ dizinindeki classes.csv, data_quality.csv, groups.csv, splits.csv, fold_summary.csv ve split_metadata.json dosyalarıdır.
+[4] HydroSense proje kayıtları. Ortak PRD v1.2 ve Beyza Ayan kişisel PRD v1.2, docs/01/veri_sozlugu.md, src/data.py, src/main.py ve requirements.txt. Veri kayıtları classes.csv, data_quality.csv, groups.csv, splits.csv, fold_summary.csv ve split_metadata.json dosyalarıdır.
+
+[5] HydroSense deney arşivi (Aralık 2026). HydroSense_deney_sonuclari.zip içindeki cv_contract.json, selection.json, cv_summary.csv, test_summary.csv, set_deltas.csv, energy.csv, runs/ ve predictions/ kayıtları. Ortam ve hesaplama yöntemi için yerel ortam_01_20261219_133502_600639.json ve src/energy.py kullanılmıştır.

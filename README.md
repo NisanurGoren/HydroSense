@@ -2,11 +2,25 @@
 
 HydroSense, hidrolik pompanın iç kaçağını üç sınıfta belirlemeyi amaçlayan bir makine öğrenmesi dönem projesidir.
 
-**Araştırma sorusu** — Ölçüm kanallarını 17'den 4'e indirmek sınıflandırma performansını ve hesaplama sırasında tüketilen enerjiyi nasıl etkiler?
+**Araştırma sorusu** — Basınç, debi ve güçten türetilen özellikler temel istatistiklere ne katıyor? Ölçüm kanallarını 17'den 4'e indirmek Macro F1, şiddetli kaçak duyarlılığı ve hesaplama enerjisini nasıl etkiliyor?
 
 ## Projenin durumu
 
-Veri kalite analizi ve doğrulama bölmeleri gerçek veride tamamlandı. Ana programın entegrasyonu yapay verilerle sınandı. Özellik, eğitim ve enerji modülleri henüz bu dalda bulunmadığından gerçek CV, bağımsız test ve enerji deneyleri yapılmadı.
+Gerçek UCI verisinde 12 set-model çifti için 60 çapraz doğrulama (CV) katı ve 12 bağımsız test değerlendirmesi tamamlandı. **CV ile seçilen C-RF**, dört kanalla bağımsız testte 443 döngünün 440'ını doğru sınıflandırdı. 100 şiddetli kaçağın 98'ini yakaladı.
+
+| Yapılandırma | CV Macro F1 | CV Recall 2 | Test Macro F1 | Test Recall 2 |
+|---|---:|---:|---:|---:|
+| A-RF | 0,986034 | 0,979342 | 0,993333 | 0,99 |
+| B-RF | 0,991192 | 0,994737 | 0,997640 | 0,99 |
+| C-RF | 0,994027 | 0,997500 | 0,990957 | 0,98 |
+
+B-RF testte en yüksek Macro F1 değerini aldı. Model seçimi CV aşamasında tamamlandığı için birincil aday C-RF olarak korundu. Dört modelde de C−B farkı hem CV hem testte iki ölçüt için −0,02 veya üzerinde kaldı. PRD'nin bu pratik yakınlık ölçütü istatistiksel eşdeğerlik kanıtı sunmaz.
+
+### Enerji ölçümü
+
+Üçer ölçümün medyanlarına göre B'den C'ye geçişte özellik çıkarma enerjisi %51,84, RF eğitim enerjisi %31,97 azaldı. Özellik çıkarma süresine dosya okuma dahildir. Tahmin enerjisi ölçülmedi.
+
+**Süre sınırlılığı** — 45 kaydın 9'u, A/B/C setlerindeki tüm KNN eğitim ölçümleri, 15 saniye hedefinin altında kaldı (10,03–14,47 sn). Bu kayıtlar korundu. KNN enerji karşılaştırmaları kısa ölçüm süreleri nedeniyle temkinli yorumlanmalıdır. Ayrıntılar [Beyza'nın veri ve entegrasyon raporunda](docs/01/rapor.md) yer alır.
 
 ## Veri kaynağı ve dizinler
 
@@ -58,7 +72,7 @@ py -3.12 -m venv .venv
 
 Bağımsız testte 443 döngü (`fold=-1`), geliştirmede 1762 döngü vardır. İç tur k için k doğrulama, diğer dört geliştirme katı eğitim verisidir. Her geliştirme döngüsü bir kez doğrulanır. Test grupları model seçimine katılmaz.
 
-## Planlanan özellik setleri ve modeller
+## Özellik setleri ve modeller
 
 | Set | Kanallar | Sinyal | Fiziksel | cycle_id dahil sütun |
 |---|---|---:|---:|---:|
@@ -72,14 +86,16 @@ Her set için sırasıyla rastgele orman (rf), k en yakın komşu (knn), destek 
 
 ## Otomatik testler
 
-Ham veri ve ekip modülleri olmadan geçici dizinlerde çalışır. Yapay tahminler yalnızca dosya şemalarını ve veri akışını sınar.
+Veri hazırlama ve entegrasyon testleri geçici dizinlerde yapay veriler kullanır. Gerçek deney bulguları `artifacts/` altındaki kayıtlarla doğrulandı.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m src.main --help
 ```
 
-## Ekip modülleri tamamlandığında çalıştırma sırası
+## Yeni bir deney için çalıştırma sırası
+
+**Mevcut deney tamamlandı.** `test_status.json` değeri `completed` ise kilidi koruyun ve mevcut sonuçları kullanın. Aşağıdaki komutlar yalnızca yeni, ayrı bir çalışma dizinindeki deney akışını belgeler. Enerji komutu mevcut CSV'ye satır ekler.
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.main --phase cv
@@ -107,7 +123,7 @@ Sürümler requirements.txt içinde sabittir. Profil özeti, tohum ve grup bilgi
 
 ## Deney kayıtlarının korunması
 
-Normal planda CV ve test özetlerinde 12'şer yapılandırma, set_deltas.csv içinde 16 satır beklenir. Bunlar teslim hedefleridir. Yapay testler gerçek eğitim modülünün çıktılarını doğrulamaz.
+CV ve test özetlerinin her biri 12 yapılandırma, `set_deltas.csv` ise 16 karşılaştırma içerir. 21.144 CV ve 5.316 test tahmininden yeniden hesaplanan beş metrik, kayıtlı değerlerle eşleşti. `HydroSense_deney_sonuclari.zip` içindeki 64 dosya denetim sırasında yerel çıktılarla birebir eşleşti. Sonuç arşivi ve kaynak kod paketi ayrı teslimlerdir.
 
 CV başlamadan önce önceki seçim, sözleşme ve deney çıktıları denetlenir. CV sırasında `cv_pending.json` bulunur. Seçim başarıyla tamamlanınca bu kayıt `cv_contract.json` olur. Sözleşme, mevcut sonuç ve tahmin CSV'lerinin yollarını ve SHA-256 özetlerini de saklar. LF ve CRLF satır sonları eşdeğer kabul edilir. Bağımsız testten önce dosya eklenmesi, silinmesi veya içerik değişmesi işlemi durdurur.
 
@@ -126,12 +142,14 @@ Kesintiden sonra bekleyen CV kaydını ve kısmi çıktıları birlikte koruyun.
 
 | Sorumlu | Görev |
 |---|---|
-| Beyza Ayan (01) | Veri hazırlama, bölmeler, ana program, entegrasyon testleri ve dokümantasyon |
-| Işıl | Eğitim akışı, model seçimi ve sonuçların özetlenmesi |
-| İlgili ekip üyeleri | Sinyal ve fiziksel özellikler, model uygulamaları, metrikler, enerji ölçümü ve grafikler |
+| Beyza Ayan (01) | Veri hazırlama, doğrulama bölmeleri, ana program, entegrasyon testleri, sonuç denetimi, kod paketi ve ortak rapor koordinasyonu |
+| Elif (02) | Sinyal özellikleri ve özelliklerin birleştirilmesi |
+| Işıl (03) | Modeller, eğitim, seçim ve set karşılaştırmaları |
+| Nisanur (04) | Metrikler, hata analizi, performans görselleri ve ortak sunum |
+| Mert (05) | Fiziksel özellikler, enerji ve karbon hesapları |
 
 ## Bilinen sınırlılıklar
 
-Sınıflar dengesizdir. Ayrı zamanlarda tekrarlanan aynı koşullar farklı gruplarda bulunabilir. Sensör önbelleği yol, dosya boyutu ve değişiklik zamanına dayanır. Şüphe halinde tam kalite analizini yeniden çalıştırın. Gerçek ekip modülleriyle uyumluluk ayrıca sınanmalıdır.
+Sınıflar dengesizdir. Aynı koşul farklı zamanlarda ayrı gruplarda bulunabilir. B−A farkı fiziksel özelliklerle ek sinyal özelliklerinin ortak etkisini gösterir. Sensör önbelleği yol, dosya boyutu ve değişiklik zamanına dayanır. CV sözleşmesi Git commit kimliğini içermediğinden ortam kayıtlarını sonuçlarla birlikte saklayın.
 
 PR hedefi `develop`.
