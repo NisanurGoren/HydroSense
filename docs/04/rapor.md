@@ -123,180 +123,74 @@ bir şiddetli kaçak örneğinin yanlış sınıflandırılması,
 bu sınıfın duyarlılığında bir yüzde puanlık azalmaya
 karşılık gelmektedir.
 
-### Metriklerin hesaplanması ve raporlanması
+### SVM ve MLP modelleri
 
-Tüm performans metrikleri 0 ile 1 arasında hesaplanmaktadır.
-Sınıf sıralaması kaçak yok (0), zayıf kaçak (1) ve
-şiddetli kaçak (2) olarak sabit tutulmuştur. Paydanın
-sıfır olduğu durumlarda ilgili metrik değeri sıfır
-olarak kabul edilmektedir.
+Destek vektör makinesinde (SVM) doğrusal olmayan sınıf sınırlarını temsil etmek için RBF çekirdeği kullanıldı. Düzenleme parametresi C = 1 ve çekirdek katsayısı gamma = scale olarak sabitlendi. Çok katmanlı algılayıcıda (MLP) sırasıyla 64 ve 32 nöron içeren iki gizli katman, ReLU aktivasyonu ve Adam optimizasyonu kullanıldı. En fazla 400 iterasyona izin verildi. Erken durdurma kapatıldı ve rastgelelik tohumu 42 olarak belirlendi.
 
-Çapraz doğrulama sonuçları beş katın aritmetik ortalaması
-ve örnek standart sapması ile raporlanacaktır.
+### Çapraz doğrulama ve model seçimi
 
-$$
-\bar{x} = \frac{1}{k}\sum_{j=1}^{k} x_j
-$$
+Üç özellik seti ile dört modelin 12 kombinasyonu için aynı beş kat kullanıldı. Her kombinasyonun doğrulama tahminlerinden beş metriğin kat ortalaması ve örnek standart sapması hesaplandı. Bağımsız test sonuçları bu hesaplamaya katılmadı. Kayıtlı tahminlerden yeniden hesaplanan beş metrik tüm kombinasyonlarda CV ve test özetleriyle eşleşti.
 
-$$
-s = \sqrt{\frac{\sum_{j=1}^{k}(x_j-\bar{x})^2}{k-1}}
-$$
+En yüksek ortalama makro F1 değerini dört kanaldan 29 özellik kullanan C setindeki Random Forest (C–RF) elde etti. Beş katın makro F1 ortalaması %99,40, standart sapması 0,57 yüzde puandı. Şiddetli kaçak duyarlılığı ortalama %99,75 oldu. Model seçimi bağımsız testten önce tamamlandı.
 
-Burada $k=5$ doğrulama katı sayısını, $x_j$ ise ilgili
-katta elde edilen performans değerini ifade etmektedir.
-Standart sapma, model performansının farklı veri
-bölmelerindeki değişkenliğini değerlendirmek amacıyla
-kullanılmaktadır.
+![Makro F1 ortalamaları ve katlar arası standart sapmalar](macro_f1_comparison.png)
 
-Bağımsız test sonuçları çapraz doğrulama sonuçlarından
-ayrı raporlanacaktır. Hesaplama ve model seçiminde
-yuvarlanmamış değerler kullanılacak, yuvarlama yalnızca
-sonuçların gösterimi sırasında uygulanacaktır.
+![Beş katlı çapraz doğrulama sonuçları](cv_results.png)
 
-### Model seçimi ve bağımsız değerlendirme
+### Bağımsız test sonuçları
 
-Random Forest, K-En Yakın Komşu (KNN), Destek Vektör
-Makinesi (SVM) ve Çok Katmanlı Algılayıcı (MLP)
-algoritmaları üç farklı özellik seti üzerinden
-karşılaştırılacaktır. Dört sınıflandırma algoritması
-ve üç özellik setiyle toplam 12 model yapılandırması
-oluşturulmuştur.
+C–RF, 443 döngünün 440’ını doğru sınıflandırdı. Doğruluk %99,32, makro kesinlik %99,19, makro duyarlılık %99,00, makro F1 %99,10 ve şiddetli kaçak duyarlılığı %98,00 oldu.
 
-Birincil modelin seçiminde beş katlı çapraz doğrulama
-sonucunda elde edilen ortalama makro F1 skoru esas
-alınmaktadır. Eşitlik durumunda öncelikle şiddetli
-kaçak duyarlılığı daha yüksek olan yapılandırma,
-ardından daha az ölçüm kanalı kullanan özellik seti
-tercih edilmektedir. Eşitliğin devam etmesi durumunda
-özellik seti ve model adlarının alfabetik sıralaması
-kullanılmaktadır.
+Aynı C setinde SVM %95,36 makro F1 ile 99 şiddetli kaçağı, MLP %96,94 makro F1 ile 100 şiddetli kaçağın tümünü doğru sınıflandırdı. MLP bu sınıfta en yüksek duyarlılığa ulaşsa da üç sınıfın birlikte değerlendirildiği makro F1 ölçütünde C–RF daha başarılıydı. Test sonuçları model seçimini veya parametreleri değiştirmek için kullanılmadı.
 
-Model seçimi ve yapılandırmaların kesinleştirilmesi
-geliştirme kümesi üzerinden gerçekleştirilecektir.
-Ardından her yapılandırma geliştirme kümesinin tamamı
-üzerinde yeniden eğitilecek ve bağımsız test kümesinde
-bir kez değerlendirilecektir.
+![Bağımsız testte 12 kombinasyonun performansı](test_results.png)
 
-Bağımsız test sonuçları model seçimini veya model
-parametrelerini değiştirmek amacıyla kullanılmayacaktır.
-Bu yaklaşım, test kümesinden elde edilen bilgilerin
-model geliştirme sürecine aktarılmasını önlemektedir.
+### Özellik sayısının azaltılması
 
-### Özellik setlerinin karşılaştırılması
-
-Özellik setlerinin sınıflandırma performansına etkisini
-incelemek amacıyla aynı algoritmanın farklı özellik
-setleriyle elde ettiği sonuçlar karşılaştırılacaktır.
-
-A özellik seti temel istatistiksel özellikleri,
-B özellik seti genişletilmiş özellikleri, C özellik
-seti ise azaltılmış ölçüm kanallarından elde edilen
-özellikleri içermektedir.
-
-| Özellik seti | Ölçüm kanalı sayısı | Özellik sayısı |
-|---|---:|---:|
-| A | 17 | 68 |
-| B | 17 | 93 |
-| C | 4 | 29 |
-
-Genişletilmiş özelliklerin performansa katkısı B ve A
-setleri arasındaki fark üzerinden incelenecektir.
-
-$$
-\Delta_{B-A} = M_B - M_A
-$$
-
-Ölçüm kanalı sayısının azaltılmasının performansa
-etkisi ise C ve B setleri arasındaki fark üzerinden
-değerlendirilecektir.
-
-$$
-\Delta_{C-B} = M_C - M_B
-$$
-
-Burada $M$, ilgili özellik seti için hesaplanan makro
-F1 skorunu veya şiddetli kaçak duyarlılığını ifade
-etmektedir.
-
-Azaltılmış özellik setinin genişletilmiş özellik setine
-yakın performans gösterdiğinin kabul edilebilmesi için
-aşağıdaki koşul aranacaktır.
-
-$$
-\Delta_{C-B} \geq -0.02
-$$
-
-Bu eşik, ilgili performans metriğinde en fazla iki yüzde
-puanlık azalmaya karşılık gelmektedir. Yakınlık kararı,
-aynı algoritma için hem çapraz doğrulama hem de bağımsız
-test sonuçlarında makro F1 ve şiddetli kaçak duyarlılığı
-koşullarının tamamının sağlanmasıyla verilecektir.
-
-Belirlenen eşik, proje kapsamında kullanılan bir
-değerlendirme ölçütüdür. İstatistiksel eşdeğerlik
-kanıtı olarak yorumlanmamalıdır.
+B setinden C setine geçişte kanal sayısı 17’den 4’e, özellik sayısı 93’ten 29’a düştü. Random Forest için C−B makro F1 farkı doğrulamada +0,28, testte −0,67 yüzde puandı. Şiddetli kaçak duyarlılığındaki farklar sırasıyla +0,28 ve −1,00 yüzde puandı. Dört model, iki aşama ve iki metrik için hesaplanan 16 farkın tamamı −2 yüzde puanlık alt sınırı karşıladı. Bu sonuç, belirlenen toleransın bu veri bölmesinde karşılandığını gösterir. İstatistiksel eşdeğerlik kanıtı sunmaz.
 
 ### Karmaşıklık matrisi ve hata analizi
 
-Çapraz doğrulama sonucunda seçilen modelin sınıf
-bazındaki tahmin davranışını incelemek amacıyla bağımsız
-test tahminlerinden üç satır ve üç sütundan oluşan
-bir karmaşıklık matrisi oluşturulacaktır.
+![C–RF bağımsız test sonuçları, satırlarda gerçek ve sütunlarda tahmin edilen sınıflar](confusion_matrix.png)
 
-Matrisin satırları gerçek sınıfları, sütunları tahmin
-edilen sınıfları temsil etmektedir. Köşegen üzerindeki
-değerler doğru sınıflandırılan örneklerin sayısını,
-köşegen dışındaki değerler ise sınıflandırma hatalarını
-göstermektedir.
+Kaçak bulunmayan 243 döngünün tümü doğru sınıflandırıldı. Zayıf kaçakların 99’u ve şiddetli kaçakların 98’i doğru tahmin edildi. Hataların bakım açısından farklı sonuçları olabilir.
 
-Sınıfların örnek sayılarındaki farklılıkların etkisini
-azaltmak ve hata dağılımlarını karşılaştırabilmek için
-her hücrede örnek sayısı ile birlikte gerçek sınıfa
-göre hesaplanan satır yüzdesi gösterilecektir.
+| Döngü kimliği | Gerçek sınıf | Tahmin | Olası etkisi |
+|---|---|---|---|
+| 212 | Şiddetli | Kaçak yok | Kaçak tamamen gözden kaçabilir. |
+| 213 | Şiddetli | Zayıf | Bakım önceliği düşük belirlenebilir. |
+| 395 | Zayıf | Şiddetli | Gereğinden acil müdahale planlanabilir. |
 
-$$
-P_{ij} =
-\frac{C_{ij}}{\sum_{k=0}^{2} C_{ik}} \times 100
-$$
+Şiddetli kaçakların birinde model kaçak saptamadı (2→0), birinde ise şiddeti düşük tahmin etti (2→1). İki hata da şiddetli kaçak duyarlılığını birer yüzde puan düşürdü. Özellikle 212 numaralı döngü, genel doğruluğun tek başına bakım açısından önemli hataları gizleyebileceğini gösterdi.
 
-Burada $C_{ij}$ gerçek sınıfı $i$ olan ve $j$ sınıfına
-atanan örneklerin sayısını ifade etmektedir.
+### Deney koşullarına göre hatalar
 
-Şiddetli kaçakların yanlış sınıflandırılması iki ayrı
-hata türü üzerinden değerlendirilecektir.
+Soğutucu, valf ve akümülatör değerleri test tahminlerine döngü kimliği üzerinden bağlandı. Bu bilgiler yalnızca hata analizinde kullanıldı. Her döngü üç farklı koşul altında incelendiği için koşulların hata sayıları birbirine eklenmemelidir.
 
-- **Şiddetli kaçak → Kaçak yok (2→0):** Gerçekte
-  şiddetli kaçak bulunan bir döngünün kaçak olmayan
-  sınıfa atanmasıdır.
+| Koşul | Değer | Test sayısı | Hata | Hata oranı | Şiddetli kaçak | 2→0 | 2→1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Soğutucu (%) | 3 | 311 | 3 | %0,96 | 40 | 1 | 1 |
+| Soğutucu (%) | 20 | 82 | 0 | %0,00 | 40 | 0 | 0 |
+| Soğutucu (%) | 100 | 50 | 0 | %0,00 | 20 | 0 | 0 |
+| Valf (%) | 73 | 30 | 2 | %6,67 | 20 | 1 | 1 |
+| Valf (%) | 80 | 90 | 1 | %1,11 | 40 | 0 | 0 |
+| Valf (%) | 90 | 30 | 0 | %0,00 | 10 | 0 | 0 |
+| Valf (%) | 100 | 293 | 0 | %0,00 | 30 | 0 | 0 |
+| Akümülatör (bar) | 90 | 60 | 0 | %0,00 | 10 | 0 | 0 |
+| Akümülatör (bar) | 100 | 61 | 0 | %0,00 | 30 | 0 | 0 |
+| Akümülatör (bar) | 115 | 51 | 1 | %1,96 | 30 | 0 | 0 |
+| Akümülatör (bar) | 130 | 271 | 2 | %0,74 | 30 | 1 | 1 |
 
-- **Şiddetli kaçak → Zayıf kaçak (2→1):** Gerçekte
-  şiddetli kaçak bulunan bir döngünün daha düşük
-  kaçak seviyesinde sınıflandırılmasıdır.
+Üç hatanın tamamı soğutucu değerinin %3 olduğu 311 döngüde görüldü (3/311, %0,96). Bu koşul test kümesinin büyük bölümünü oluşturduğundan, hataların burada toplanması tek başına soğutucunun etkisini göstermez.
 
-İlk hata türünde kaçak tamamen gözden kaçırılırken
-ikinci hata türünde kaçağın şiddeti olduğundan düşük
-tahmin edilmektedir. Bu ayrım, genel performans
-metriklerinin tek başına açıklayamadığı hata
-davranışlarının incelenmesini sağlamaktadır.
+Şiddetli kaçağın yanlış sınıflandırıldığı 212 ve 213 numaralı ardışık döngülerde aynı koşullar kaydedildi. Soğutucu değeri %3, valf değeri %73 ve akümülatör basıncı 130 bardı. Valf değeri %73 olan 30 döngünün 20’sinde şiddetli kaçak vardı. Model bu 20 örneğin 18’ini doğru sınıflandırdı (%90 duyarlılık). Bu alt grupta iki hatanın ardışık döngülerde oluşması, bunların farklı çalışma koşullarına genellenmesini sınırlar.
 
-### Hataların deney koşullarına göre incelenmesi
+395 numaralı döngüde soğutucu değeri %3, valf değeri %80 ve akümülatör basıncı 115 bardı. Model bu döngüde zayıf kaçağı şiddetli olarak sınıflandırdı. Valf değeri %80 olan 90 döngüdeki tek hata buydu.
 
-Bağımsız test değerlendirmesi tamamlandıktan sonra
-seçilen modelin tüm test tahminleri, döngü kimlikleri
-üzerinden veri kümesindeki ek profil bilgileriyle
-eşleştirilecektir. Her deney koşulundaki toplam örnek
-sayısı ve yanlış sınıflandırılan örnek sayısı belirlenerek
-koşul bazlı hata oranları hesaplanacaktır.
+### Sınırlılıklar ve kaynaklar
 
-Bu kapsamda soğutucu durumu, valf durumu ve hidrolik
-akümülatör basıncı ile sınıflandırma hatalarının
-dağılımı arasındaki ilişkiler incelenecektir.
+Bağımsız testte yalnızca üç hata gözlendi. Aynı deney koşulları farklı zamanlarda tekrar edebildiği için sonuçların yeni çalışma koşullarına aktarılabilirliği sınırlıdır. Hata dağılımından nedensel ilişki çıkarılamaz.
 
-Söz konusu profil bilgileri yalnızca hata analizinde
-kullanılacak, model girdilerine dahil edilmeyecektir.
-
-Farklı deney koşullarındaki örnek sayılarının değişmesi
-nedeniyle hata sayıları ilgili koşuldaki toplam örnek
-sayısıyla birlikte değerlendirilecektir. Gözlenen
-ilişkiler nedensellik göstergesi olarak
-yorumlanmayacaktır.
+- Helwig, N., Pignanelli, E. ve Schütze, A. (2018). *Condition monitoring of hydraulic systems*. UCI Machine Learning Repository. https://archive.ics.uci.edu/dataset/447/condition+monitoring+of+hydraulic+systems
+- HydroSense deney kayıtları. Bölmeler, CV ve test özetleri, model seçim kaydı, set farkları ve döngü bazlı tahminler.
+- HydroSense uygulaması. `src/neural.py`, `src/metrics.py`, `src/plots.py`.
